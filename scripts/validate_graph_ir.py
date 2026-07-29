@@ -31,6 +31,14 @@ def validate(out_dir: Path) -> None:
     require(len(topology["devices"]) >= 1, "device topology must have at least one device")
     device_ids = {device["id"] for device in topology["devices"]}
     require(ir["placement"]["default_device"] in device_ids, "default placement device missing from topology")
+    partitioning = ir["partitioning"]
+    require(partitioning["version"] == 1, "unsupported partitioning version")
+    require(partitioning["strategy"] == "single_device_full_graph", "unexpected partitioning strategy")
+    require(partitioning["degenerate_single_device"] is True, "first graph must preserve one-chip degenerate case")
+    require(partitioning["chip_boundary_policy"]["adapter_location"] in {"producer_block", "consumer_block", "link_endpoint"}, "unsupported adapter location")
+    blocks = {block["id"]: block for block in partitioning["blocks"]}
+    require(list(blocks) == ["block0"], "unexpected block list")
+    require(blocks["block0"]["device"] in device_ids, "block device missing from topology")
 
     nodes = {node["id"]: node for node in ir["nodes"]}
     require(list(nodes) == ["rms0", "bridge0", "linear0"], "unexpected graph node order")
@@ -44,6 +52,7 @@ def validate(out_dir: Path) -> None:
     for node in nodes.values():
         placement = node["placement"]
         require(placement["device"] in device_ids, f"{node['id']} placement device missing from topology")
+        require(placement["block"] in blocks, f"{node['id']} placement block missing from partitioning")
         require(placement["partition_kind"] in {"full_op", "layer_block", "tensor_shard"}, "unsupported node partition kind")
         require(placement["shard"]["count"] >= 1, "invalid shard count")
         require(0 <= placement["shard"]["index"] < placement["shard"]["count"], "invalid shard index")
@@ -59,6 +68,19 @@ def validate(out_dir: Path) -> None:
             endpoint = edge[endpoint_key]
             owner = endpoint_owner(endpoint)
             require(owner in nodes or endpoint in valid_graph_endpoints, f"unknown edge endpoint: {endpoint}")
+        transport = edge["transport"]
+        require(transport["kind"] in {"local", "hidden_state_packet"}, "unsupported edge transport")
+        require(transport["source_device"] in device_ids, "edge source device missing from topology")
+        require(transport["dest_device"] in device_ids, "edge destination device missing from topology")
+        if transport["kind"] == "local":
+            require(transport["source_device"] == transport["dest_device"], "local edge cannot cross devices")
+            require(transport["packet_format"] is None, "local edge must not define packet format")
+
+    block0 = blocks["block0"]
+    require(block0["node_ids"] == ["rms0", "bridge0", "linear0"], "unexpected block nodes")
+    require(block0["input_edges"] == ["e_hidden_in_rms0"], "unexpected block input edges")
+    require(block0["output_edges"] == ["e_linear0_out"], "unexpected block output edges")
+    require(partitioning["inter_block_edges"] == [], "one-chip graph must not have inter-block edges")
 
     vec = artifact["test_vectors"][0]
     require(len(vec["input"]) == ir["graph"]["inputs"][0]["shape"]["dim"], "input vector width mismatch")

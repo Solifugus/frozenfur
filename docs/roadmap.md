@@ -256,7 +256,7 @@ Current result:
 
 ### M3.5: Multi-Chip Partitioning Checkpoint
 
-Status: next.
+Status: in progress.
 
 Basic per-op `device_topology` and `placement` fields already exist in generated
 linear and RMSNorm IRs. Before generating a full transformer block, make these
@@ -265,6 +265,21 @@ board. This is the point where the user asked to be explicitly notified.
 
 Initial preferred strategy: layer-block partitioning with quantized hidden-state
 packets between chips.
+
+Current result:
+
+- graph IR now carries a `partitioning` section
+- current one-chip graph is represented as `block0` on `chip0`
+- graph nodes carry `placement.block`
+- graph edges carry local `transport` metadata
+- `scripts/validate_graph_ir.py` validates block and edge transport fields
+
+Remaining before M4:
+
+- generate a two-block graph example with `chip0` and `chip1`
+- validate a `hidden_state_packet` edge crossing devices
+- document adapter placement at chip boundaries
+- keep the one-chip graph as the degenerate case
 
 ### M4: One Real Transformer Block
 

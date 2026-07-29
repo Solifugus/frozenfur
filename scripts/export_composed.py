@@ -145,9 +145,10 @@ def build_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
     }
 
 
-def graph_placement(device: str = "chip0") -> dict:
+def graph_placement(device: str = "chip0", block: str = "block0") -> dict:
     return {
         "device": device,
+        "block": block,
         "partition_kind": "full_op",
         "shard": {
             "kind": "none",
@@ -158,6 +159,12 @@ def graph_placement(device: str = "chip0") -> dict:
 
 
 def build_graph_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
+    local_transport = {
+        "kind": "local",
+        "source_device": "chip0",
+        "dest_device": "chip0",
+        "packet_format": None,
+    }
     return {
         "ir_version": 1,
         "op": "graph",
@@ -231,6 +238,7 @@ def build_graph_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
                 "shape": {"dim": rms_ir["shape"]["dim"]},
                 "numeric": rms_ir["numeric"]["input"],
                 "stream": "local_input_vec",
+                "transport": local_transport,
             },
             {
                 "id": "e_rms0_bridge0",
@@ -239,6 +247,7 @@ def build_graph_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
                 "shape": {"dim": rms_ir["shape"]["dim"]},
                 "numeric": rms_ir["numeric"]["output"],
                 "stream": "local_hidden_vec",
+                "transport": local_transport,
             },
             {
                 "id": "e_bridge0_linear0",
@@ -251,6 +260,7 @@ def build_graph_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
                     "bits": artifact["bridge"]["to_bits"],
                 },
                 "stream": "local_hidden_vec_q8",
+                "transport": local_transport,
             },
             {
                 "id": "e_linear0_out",
@@ -259,8 +269,36 @@ def build_graph_ir(rms_ir: dict, linear_ir: dict, artifact: dict) -> dict:
                 "shape": {"dim": linear_ir["shape"]["out_dim"]},
                 "numeric": linear_ir["numeric"]["output"],
                 "stream": "local_output_vec",
+                "transport": local_transport,
             },
         ],
+        "partitioning": {
+            "version": 1,
+            "strategy": "single_device_full_graph",
+            "default_block_kind": "layer_block",
+            "degenerate_single_device": True,
+            "blocks": [
+                {
+                    "id": "block0",
+                    "kind": "layer_block",
+                    "device": "chip0",
+                    "node_ids": ["rms0", "bridge0", "linear0"],
+                    "layer_range": {
+                        "start": 0,
+                        "end": 0,
+                        "inclusive": True,
+                    },
+                    "input_edges": ["e_hidden_in_rms0"],
+                    "output_edges": ["e_linear0_out"],
+                }
+            ],
+            "inter_block_edges": [],
+            "chip_boundary_policy": {
+                "default_edge_transport": "local",
+                "packetized_edge_transport": "hidden_state_packet",
+                "adapter_location": "producer_block",
+            },
+        },
         "device_topology": {
             "version": 1,
             "devices": [

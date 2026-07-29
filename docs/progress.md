@@ -14,7 +14,7 @@ op IRs now include a default single-chip `device_topology` and `placement`
 scaffold so one-chip and future multi-chip flows share the same contract. The
 first tiny generated composition, RMSNorm feeding qlinear, is implemented and
 verified. A first canonical graph IR skeleton is emitted and validated for that
-composition.
+composition, including block partition metadata and local edge transport fields.
 
 Current runnable checks:
 
@@ -262,13 +262,14 @@ path: generated/smollm2_composed/graph_ir.json
 op: graph
 nodes: rms0, bridge0, linear0
 edges: graph.hidden_in -> rms0 -> bridge0 -> linear0 -> graph.linear_out
-placement: single_device_full_graph on chip0
+partitioning: single_device_full_graph, block0 on chip0
+edge transport: local chip0 -> chip0
 validation: scripts/validate_graph_ir.py
 ```
 
 ## Next Action
 
-Explicitly handle the multi-chip partitioning checkpoint before generating a
+Generate and validate a two-block graph partition example before generating a
 full transformer block.
 
 Target output:
@@ -276,13 +277,15 @@ Target output:
 ```text
 block-aware placement plan
     -> preserve one-chip graph as the degenerate case
-    -> define layer-block placement fields
-    -> define hidden-state packet edges between chips
+    -> add chip0/chip1 topology example
+    -> split graph nodes into block0/block1
+    -> define one hidden_state_packet edge between chips
     -> decide where adapters/bridges live at chip boundaries
 ```
 
 This is the checkpoint the user asked not to miss. Do not generate a full
-transformer block until the graph/block IR has block-aware placement fields.
+transformer block until the graph/block IR validates both one-chip and two-block
+placement.
 
 Multi-chip note:
 

@@ -215,3 +215,26 @@ Decision:
 This is the boundary that should grow into transformer-block IR. Before adding
 a full block, extend this graph IR with block-aware placement and chip-to-chip
 edge semantics.
+
+## 2026-07-29: One-Chip Graph Is A Partitioned Graph
+
+The graph IR now treats the current one-chip generated composition as a real
+partitioned graph:
+
+```text
+partitioning.strategy = single_device_full_graph
+block0.device = chip0
+block0.node_ids = [rms0, bridge0, linear0]
+inter_block_edges = []
+```
+
+Every graph node has `placement.block`, and every graph edge has `transport`.
+For the current graph, all transports are local `chip0 -> chip0`.
+
+Decision:
+
+- keep one-chip execution as the degenerate partition plan
+- use `layer_block` as the default block kind
+- represent future inter-chip hidden states as `hidden_state_packet` edges
+- place adapters in the producer block by default until a link endpoint backend
+  exists
