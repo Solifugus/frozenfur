@@ -95,6 +95,16 @@ The composition emits `composed_artifact.json`, `composed_ir.json`,
 inputs/outputs, nodes, typed edges, schedules, backend hooks, verification
 checkpoints, and one-chip placement hooks.
 
+Run the first two-block graph partition example:
+
+```bash
+make smollm2-partition-all
+```
+
+This emits `generated/smollm2_partitioned_graph/graph_ir.json` with `rms0` and
+`bridge0` placed on `chip0`, `linear0` placed on `chip1`, and
+`e_bridge0_linear0` represented as a `hidden_state_packet` edge.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

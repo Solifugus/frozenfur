@@ -12,9 +12,10 @@ GEN := generated/linear
 SMOLLM2_GEN := generated/smollm2_linear
 SMOLLM2_RMSNORM_GEN := generated/smollm2_rmsnorm
 SMOLLM2_COMPOSED_GEN := generated/smollm2_composed
+SMOLLM2_PARTITION_GEN := generated/smollm2_partitioned_graph
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
-.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all clean
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all clean
 
 all: sim lint synth
 
@@ -29,6 +30,8 @@ smollm2-linear-all: export-smollm2-linear validate-smollm2-linear sim-smollm2-li
 smollm2-rmsnorm-all: export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm
 
 smollm2-composed-all: export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed
+
+smollm2-partition-all: export-smollm2-partition validate-smollm2-partition
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -159,6 +162,14 @@ lint-smollm2-composed: export-smollm2-composed
 synth-smollm2-composed: $(BUILD) export-smollm2-composed
 	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(RMSNORM_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(SMOLLM2_GEN)/qlinear_generated.sv $(SMOLLM2_COMPOSED_GEN)/composed_generated.sv; synth -noabc -top composed_generated; stat" \
 		-l $(BUILD)/smollm2_composed_yosys.log
+
+export-smollm2-partition: export-smollm2-composed
+	$(PYTHON) scripts/export_partition_example.py \
+		--source-dir $(SMOLLM2_COMPOSED_GEN) \
+		--out-dir $(SMOLLM2_PARTITION_GEN)
+
+validate-smollm2-partition: export-smollm2-partition
+	$(PYTHON) scripts/validate_graph_ir.py $(SMOLLM2_PARTITION_GEN)
 
 clean:
 	rm -rf $(BUILD)

@@ -15,6 +15,8 @@ scaffold so one-chip and future multi-chip flows share the same contract. The
 first tiny generated composition, RMSNorm feeding qlinear, is implemented and
 verified. A first canonical graph IR skeleton is emitted and validated for that
 composition, including block partition metadata and local edge transport fields.
+A two-block graph partition example is also generated and validated, with a
+packetized hidden-state edge from `chip0` to `chip1`.
 
 Current runnable checks:
 
@@ -29,12 +31,13 @@ make rmsnorm-all
 make rmsnorm-serial-all
 make smollm2-rmsnorm-all
 make smollm2-composed-all
+make smollm2-partition-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all'
 ```
 
 Result:
@@ -53,6 +56,7 @@ Result:
   simulation, lint, and `synth -noabc`.
 - Generated composed SmolLM2 slice path passed IR validation, simulation, lint,
   and `synth -noabc`.
+- Generated two-block graph partition example passed graph IR validation.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -132,7 +136,13 @@ Result:
 
 - `scripts/validate_graph_ir.py`
   Validates the first canonical graph IR skeleton against
-  `composed_artifact.json`.
+  `composed_artifact.json`. It accepts both the one-chip degenerate graph and
+  the two-block packetized graph.
+
+- `scripts/export_partition_example.py`
+  Exports a two-block graph partition example from the generated composition.
+  It assigns `rms0` and `bridge0` to `chip0`, assigns `linear0` to `chip1`, and
+  packetizes the bridge-to-linear edge.
 
 - `scripts/download_model.py`
   Downloads the minimal SmolLM2 safetensors/config files into the workspace.
@@ -267,25 +277,36 @@ edge transport: local chip0 -> chip0
 validation: scripts/validate_graph_ir.py
 ```
 
+Generated two-block graph partition example:
+
+```text
+path: generated/smollm2_partitioned_graph/graph_ir.json
+strategy: two_block_layer_pipeline
+block0: chip0, nodes [rms0, bridge0]
+block1: chip1, nodes [linear0]
+inter_block_edge: e_bridge0_linear0
+transport: hidden_state_packet, signed int8, dim 4
+validation: scripts/validate_graph_ir.py
+```
+
 ## Next Action
 
-Generate and validate a two-block graph partition example before generating a
-full transformer block.
+Define the first transformer-block graph plan without generating full block RTL
+yet.
 
 Target output:
 
 ```text
-block-aware placement plan
-    -> preserve one-chip graph as the degenerate case
-    -> add chip0/chip1 topology example
-    -> split graph nodes into block0/block1
-    -> define one hidden_state_packet edge between chips
-    -> decide where adapters/bridges live at chip boundaries
+transformer-block graph plan
+    -> list required nodes for one SmolLM2 block
+    -> identify packetizable hidden-state boundaries
+    -> keep layer-block partitioning as the first multi-chip strategy
+    -> define validation before RTL generation
 ```
 
 This is the checkpoint the user asked not to miss. Do not generate a full
-transformer block until the graph/block IR validates both one-chip and two-block
-placement.
+transformer block RTL until the block graph plan and validation contract are
+written down.
 
 Multi-chip note:
 
@@ -308,7 +329,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all'
    ```
 
 4. Continue from the "Next Action" section above.

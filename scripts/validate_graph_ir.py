@@ -33,12 +33,18 @@ def validate(out_dir: Path) -> None:
     require(ir["placement"]["default_device"] in device_ids, "default placement device missing from topology")
     partitioning = ir["partitioning"]
     require(partitioning["version"] == 1, "unsupported partitioning version")
-    require(partitioning["strategy"] == "single_device_full_graph", "unexpected partitioning strategy")
-    require(partitioning["degenerate_single_device"] is True, "first graph must preserve one-chip degenerate case")
+    require(partitioning["strategy"] in {"single_device_full_graph", "two_block_layer_pipeline"}, "unexpected partitioning strategy")
     require(partitioning["chip_boundary_policy"]["adapter_location"] in {"producer_block", "consumer_block", "link_endpoint"}, "unsupported adapter location")
     blocks = {block["id"]: block for block in partitioning["blocks"]}
-    require(list(blocks) == ["block0"], "unexpected block list")
-    require(blocks["block0"]["device"] in device_ids, "block device missing from topology")
+    if partitioning["strategy"] == "single_device_full_graph":
+        require(partitioning["degenerate_single_device"] is True, "single-device graph must preserve one-chip degenerate case")
+        require(list(blocks) == ["block0"], "unexpected single-device block list")
+    else:
+        require(partitioning["degenerate_single_device"] is False, "two-block graph cannot be marked degenerate")
+        require(list(blocks) == ["block0", "block1"], "unexpected two-block list")
+        require(len(topology["links"]) >= 1, "two-block graph must define a link")
+    for block in blocks.values():
+        require(block["device"] in device_ids, "block device missing from topology")
 
     nodes = {node["id"]: node for node in ir["nodes"]}
     require(list(nodes) == ["rms0", "bridge0", "linear0"], "unexpected graph node order")
@@ -75,12 +81,26 @@ def validate(out_dir: Path) -> None:
         if transport["kind"] == "local":
             require(transport["source_device"] == transport["dest_device"], "local edge cannot cross devices")
             require(transport["packet_format"] is None, "local edge must not define packet format")
+        else:
+            require(transport["source_device"] != transport["dest_device"], "packet edge must cross devices")
+            require(transport["packet_format"] is not None, "packet edge must define packet format")
+            require(transport["packet_format"]["bits"] == edge["numeric"]["bits"], "packet bit width mismatch")
+            require(transport["packet_format"]["dim"] == edge["shape"]["dim"], "packet dimension mismatch")
 
-    block0 = blocks["block0"]
-    require(block0["node_ids"] == ["rms0", "bridge0", "linear0"], "unexpected block nodes")
-    require(block0["input_edges"] == ["e_hidden_in_rms0"], "unexpected block input edges")
-    require(block0["output_edges"] == ["e_linear0_out"], "unexpected block output edges")
-    require(partitioning["inter_block_edges"] == [], "one-chip graph must not have inter-block edges")
+    if partitioning["strategy"] == "single_device_full_graph":
+        block0 = blocks["block0"]
+        require(block0["node_ids"] == ["rms0", "bridge0", "linear0"], "unexpected single-device block nodes")
+        require(block0["input_edges"] == ["e_hidden_in_rms0"], "unexpected single-device block input edges")
+        require(block0["output_edges"] == ["e_linear0_out"], "unexpected single-device block output edges")
+        require(partitioning["inter_block_edges"] == [], "one-chip graph must not have inter-block edges")
+    else:
+        require(blocks["block0"]["node_ids"] == ["rms0", "bridge0"], "unexpected producer block nodes")
+        require(blocks["block1"]["node_ids"] == ["linear0"], "unexpected consumer block nodes")
+        require(partitioning["inter_block_edges"] == ["e_bridge0_linear0"], "unexpected inter-block edges")
+        packet_edge = next(edge for edge in ir["edges"] if edge["id"] == "e_bridge0_linear0")
+        require(packet_edge["transport"]["kind"] == "hidden_state_packet", "inter-block edge must be packetized")
+        require(packet_edge["transport"]["source_device"] == blocks["block0"]["device"], "packet source must match producer block")
+        require(packet_edge["transport"]["dest_device"] == blocks["block1"]["device"], "packet destination must match consumer block")
 
     vec = artifact["test_vectors"][0]
     require(len(vec["input"]) == ir["graph"]["inputs"][0]["shape"]["dim"], "input vector width mismatch")

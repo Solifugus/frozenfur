@@ -95,9 +95,17 @@ transport.dest_device = chip0
 transport.packet_format = null
 ```
 
-When an edge crosses chips, `transport.kind` should become
-`hidden_state_packet`, and `packet_format` should define the quantized packet
-layout used on the board link.
+When an edge crosses chips, `transport.kind` becomes `hidden_state_packet`, and
+`packet_format` defines the quantized packet layout used on the board link.
+The first generated partition example uses:
+
+```text
+edge = e_bridge0_linear0
+transport.kind = hidden_state_packet
+transport.source_device = chip0
+transport.dest_device = chip1
+packet_format = signed int8, dim 4
+```
 
 ## Validation
 
@@ -115,11 +123,11 @@ python3 scripts/validate_graph_ir.py generated/smollm2_composed
 
 ## Partitioning Checkpoint
 
-Before generating a full transformer block, this graph IR needs a real
-multi-chip example and validator. That is the remaining M3.5 checkpoint work:
+Before generating a full transformer block, this graph IR needs a
+transformer-block graph plan. That is the remaining pre-M4 work:
 
-- decide how layer blocks are assigned to chips
-- define hidden-state packet edges between chips
-- define whether adapters live inside producer chips, consumer chips, or link
-  endpoints
+- list the nodes and edges needed for one SmolLM2 block
+- identify legal hidden-state packet boundaries
+- define whether future adapters live inside producer chips, consumer chips, or
+  link endpoints
 - preserve the one-chip graph as the degenerate case

@@ -273,13 +273,16 @@ Current result:
 - graph nodes carry `placement.block`
 - graph edges carry local `transport` metadata
 - `scripts/validate_graph_ir.py` validates block and edge transport fields
+- implemented `scripts/export_partition_example.py`
+- added `make smollm2-partition-all`
+- generated a two-block graph example with `chip0` and `chip1`
+- validated a `hidden_state_packet` edge crossing devices
 
 Remaining before M4:
 
-- generate a two-block graph example with `chip0` and `chip1`
-- validate a `hidden_state_packet` edge crossing devices
-- document adapter placement at chip boundaries
-- keep the one-chip graph as the degenerate case
+- define the one-block transformer graph plan
+- identify which transformer-block edges can become chip packet boundaries
+- write the validation contract before generating full block RTL
 
 ### M4: One Real Transformer Block
 

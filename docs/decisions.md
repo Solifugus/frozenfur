@@ -238,3 +238,29 @@ Decision:
 - represent future inter-chip hidden states as `hidden_state_packet` edges
 - place adapters in the producer block by default until a link endpoint backend
   exists
+
+## 2026-07-29: First Multi-Chip Graph Uses Layer Blocks
+
+The first generated multi-chip graph example uses two layer blocks:
+
+```text
+block0 on chip0: rms0, bridge0
+block1 on chip1: linear0
+inter_block_edges = [e_bridge0_linear0]
+```
+
+The crossing edge is represented as:
+
+```text
+transport.kind = hidden_state_packet
+source_device = chip0
+dest_device = chip1
+packet_format = signed int8, dim 4
+```
+
+Decision:
+
+- use layer-block partitioning as the first multi-chip strategy
+- keep tensor sharding out of scope for now
+- keep adapters in the producer block for the initial graph examples
+- validate multi-chip placement at the IR level before generating multi-chip RTL
