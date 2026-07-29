@@ -324,15 +324,25 @@ Current result:
 
 ### M4: One Real Transformer Block
 
-Status: pending.
+Status: in progress.
 
 Generate and simulate the operations for one SmolLM2 block against a Python
 reference trace. The expected output is a hidden-state vector matching the
 reference within the chosen quantization tolerance.
 
-First implementation slice: generate `attn_norm -> q_proj` from the block plan
-and check the generated RTL output against the `q_proj` checkpoint in
-`block_trace.json`.
+Current result:
+
+- implemented `scripts/export_block_slice.py`
+- implemented `scripts/validate_block_slice.py`
+- added `make smollm2-block-slice-all`
+- generated a dimension-sliced `attn_norm -> q_proj` wrapper/testbench
+- slice uses 4 hidden inputs and 3 q_proj output rows from real SmolLM2 tensors
+- artifact keeps `block0_attention` on `chip0` placement metadata
+- passed validation, simulation, Verilator lint, and `synth -noabc`
+
+This is not yet a full `q_proj` checkpoint match. Next, widen the projection
+path so at least one complete 576-input q_proj row can be compared against the
+corresponding q8 checkpoint in `block_trace.json`.
 
 ### M5: Tiny End-to-End Transformer
 

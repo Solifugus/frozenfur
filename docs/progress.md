@@ -19,7 +19,10 @@ A two-block graph partition example is also generated and validated, with a
 packetized hidden-state edge from `chip0` to `chip1`. A plan-only SmolLM2
 transformer-block graph is generated and validated before any full-block RTL is
 generated. A Python reference trace for that planned block is now generated from
-real SmolLM2 layer-0 tensors and validated against the plan checkpoint list.
+real SmolLM2 layer-0 tensors and validated against the plan checkpoint list. The
+first plan-driven generated block RTL slice, `attn_norm -> q_proj`, is
+implemented as a 4-input x 3-output dimension-sliced smoke test and passes
+validation, simulation, lint, and synthesis.
 
 Current runnable checks:
 
@@ -37,12 +40,13 @@ make smollm2-composed-all
 make smollm2-partition-all
 make smollm2-block-plan-all
 make smollm2-block-trace-all
+make smollm2-block-slice-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all'
 ```
 
 Result:
@@ -64,6 +68,8 @@ Result:
 - Generated two-block graph partition example passed graph IR validation.
 - Plan-only SmolLM2 transformer-block graph passed validation.
 - SmolLM2 transformer-block Python reference trace passed validation.
+- Generated dimension-sliced `attn_norm -> q_proj` block RTL slice passed IR
+  validation, simulation, Verilator lint, and `synth -noabc`.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -169,6 +175,16 @@ Result:
   Validates the block trace against `block_graph_plan.json`, including
   checkpoint names, dimensions, q8 vector lengths, q8 ranges, and the tolerance
   contract.
+
+- `scripts/export_block_slice.py`
+  Exports the first plan-driven transformer-block RTL slice. It consumes the
+  block plan and trace context, loads real SmolLM2 `attn_norm` and `q_proj`
+  tensors, emits a generated `attn_norm -> q_proj` wrapper/testbench, and marks
+  the artifact as dimension-sliced.
+
+- `scripts/validate_block_slice.py`
+  Validates the generated block-slice artifact/IR, including node identity,
+  placement, dimensions, integer ranges, backend filenames, and trace context.
 
 - `scripts/download_model.py`
   Downloads the minimal SmolLM2 safetensors/config files into the workspace.
@@ -345,19 +361,39 @@ validation: scripts/validate_block_trace.py
 hidden_out scale: 0.074909706
 ```
 
+Generated SmolLM2 transformer-block RTL slice:
+
+```text
+path: generated/smollm2_block_slice/block_slice_ir.json
+nodes: attn_norm -> q_proj
+slice: 4 inputs x 3 outputs
+placement: block0_attention on chip0
+input: [-116, -79, -42, -5]
+expected: [-15, -46, -10]
+validation: scripts/validate_block_slice.py
+simulation: PASS
+synthesis check: synth -noabc
+cells: 4752 before ABC mapping
+```
+
+This is intentionally not a full 576-wide `q_proj` yet. It proves generated
+plan/trace wiring, sequencing, placement metadata, and RTL checks for the first
+block-named subgraph.
+
 ## Next Action
 
-Start generating RTL for the first plan-driven transformer-block slice before
-attempting the whole block.
+Move from a dimension-sliced block smoke test toward a full-row projection check
+for `q_proj`.
 
 Target output:
 
 ```text
-first transformer-block RTL slice
+full-row q_proj checkpoint path
     -> consume block_graph_plan.json and block_trace.json
-    -> implement attn_norm -> q_proj as a plan-named subgraph
-    -> check generated RTL output against the q_proj q8 checkpoint
-    -> keep the chip/block placement metadata in the generated artifacts
+    -> stream all 576 attn_norm activation elements through qlinear_engine
+    -> produce at least one complete q_proj output row
+    -> compare against the corresponding q_proj q8 checkpoint tolerance
+    -> remove the current 8-bit qlinear row/column address bottleneck
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -385,7 +421,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all'
    ```
 
 4. Continue from the "Next Action" section above.

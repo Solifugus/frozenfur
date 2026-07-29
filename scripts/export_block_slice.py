@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""Export the first plan-driven transformer-block RTL slice."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+from export_block_trace import TENSOR_NAMES, deterministic_hidden, load_tensor
+
+
+def sv_int(value: int, width: int) -> str:
+    if value < 0:
+        return f"-{width}'sd{abs(value)}"
+    return f"{width}'sd{value}"
+
+
+def sat_signed(value: int, bits: int) -> int:
+    lo = -(1 << (bits - 1))
+    hi = (1 << (bits - 1)) - 1
+    return max(lo, min(hi, value))
+
+
+def quantize_symmetric_2d(values: list[list[float]]) -> tuple[list[list[int]], float]:
+    max_abs = max(abs(value) for row in values for value in row)
+    scale = max_abs / 127.0 if max_abs else 1.0
+    quantized = []
+    for row in values:
+        quantized.append([sat_signed(int(round(value / scale)), 8) for value in row])
+    return quantized, scale
+
+
+def rms_power2_shift(values: list[int], eps: int) -> int:
+    mean_square = (sum(value * value for value in values) // len(values)) + eps
+    msb = 0
+    for bit_idx in range(48):
+        if mean_square & (1 << bit_idx):
+            msb = bit_idx
+    return (msb + 1) >> 1
+
+
+def rmsnorm_reference(inputs: list[int], weights_q16: list[int], eps: int) -> list[int]:
+    shift = rms_power2_shift(inputs, eps)
+    return [sat_signed((xval * wval) >> shift, 16) for xval, wval in zip(inputs, weights_q16)]
+
+
+def qlinear_reference(inputs: list[int], weights: list[list[int]], shift: int) -> list[int]:
+    outputs = []
+    for row in weights:
+        acc = sum(xval * wval for xval, wval in zip(inputs, row))
+        outputs.append(sat_signed(acc >> shift, 8))
+    return outputs
+
+
+def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int, out_dim: int) -> dict:
+    plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
+    trace = json.loads((trace_dir / "block_trace.json").read_text())
+    model = plan["model"]
+    eps = 1
+
+    attn_weights = load_tensor(model_dir, TENSOR_NAMES["attn_norm"])[:in_dim]
+    q_weights_full = load_tensor(model_dir, TENSOR_NAMES["q_proj"])[:out_dim, :in_dim]
+    q_weights, q_weight_scale = quantize_symmetric_2d(q_weights_full.tolist())
+    rms_weights = [int(round(float(value) * 256.0)) for value in attn_weights.tolist()]
+    hidden_input = [int(round(value * 128.0)) for value in deterministic_hidden(model["hidden_size"])[:in_dim].tolist()]
+    rms_expected = rmsnorm_reference(hidden_input, rms_weights, eps)
+    bridge_expected = [sat_signed(value, 8) for value in rms_expected]
+    q_shift = max(0, math.ceil(math.log2(max(1, in_dim))))
+    expected = qlinear_reference(bridge_expected, q_weights, q_shift)
+
+    return {
+        "source": "smollm2_block_slice",
+        "model_dir": str(model_dir),
+        "source_plan": str(plan_dir / "block_graph_plan.json"),
+        "source_trace": str(trace_dir / "block_trace.json"),
+        "nodes": ["attn_norm", "q_proj"],
+        "slice": {
+            "in_dim": in_dim,
+            "out_dim": out_dim,
+            "input_offset": 0,
+            "output_offset": 0,
+            "dimension_slice": True,
+            "note": "This is a tiny RTL smoke slice, not the full 576-wide q_proj accumulation.",
+        },
+        "placement": {
+            "device": "chip0",
+            "block": "block0_attention",
+            "partition_kind": "layer_block",
+        },
+        "numeric": {
+            "input_width": 8,
+            "rms_weight_width": 16,
+            "rms_output_width": 16,
+            "qlinear_input_width": 8,
+            "qlinear_weight_width": 8,
+            "qlinear_output_width": 8,
+            "qlinear_acc_width": 32,
+            "rms_weight_scale": 1.0 / 256.0,
+            "qlinear_weight_scale": q_weight_scale,
+            "qlinear_shift": q_shift,
+            "rms_eps": eps,
+        },
+        "weights": {
+            "attn_norm_q16": rms_weights,
+            "q_proj_q8": q_weights,
+        },
+        "trace_context": {
+            "attn_norm_checkpoint_q8_first": trace["checkpoints"]["attn_norm"]["quantized"]["values"][:in_dim],
+            "q_proj_checkpoint_q8_first": trace["checkpoints"]["q_proj"]["quantized"]["values"][:out_dim],
+            "q_proj_checkpoint_scale": trace["checkpoints"]["q_proj"]["quantized"]["scale"],
+        },
+        "test_vectors": [
+            {
+                "input": hidden_input,
+                "rmsnorm_expected": rms_expected,
+                "bridge_expected": bridge_expected,
+                "expected": expected,
+            }
+        ],
+    }
+
+
+def build_ir(artifact: dict) -> dict:
+    numeric = artifact["numeric"]
+    return {
+        "ir_version": 1,
+        "op": "block_slice",
+        "name": "smollm2.block0.attn_norm_q_proj.slice",
+        "source": {
+            "plan": artifact["source_plan"],
+            "trace": artifact["source_trace"],
+            "nodes": artifact["nodes"],
+        },
+        "shape": {
+            "input_dim": artifact["slice"]["in_dim"],
+            "output_dim": artifact["slice"]["out_dim"],
+        },
+        "numeric": {
+            "input": {"dtype": "int", "signed": True, "bits": numeric["input_width"]},
+            "rms_weight": {"dtype": "int", "signed": True, "bits": numeric["rms_weight_width"], "scale": numeric["rms_weight_scale"]},
+            "rms_output": {"dtype": "int", "signed": True, "bits": numeric["rms_output_width"]},
+            "bridge": {"dtype": "int", "signed": True, "bits": numeric["qlinear_input_width"], "cast": "signed_saturating_cast"},
+            "qlinear_weight": {"dtype": "int", "signed": True, "bits": numeric["qlinear_weight_width"], "scale": numeric["qlinear_weight_scale"]},
+            "qlinear_accumulator": {"dtype": "int", "signed": True, "bits": numeric["qlinear_acc_width"]},
+            "output": {"dtype": "int", "signed": True, "bits": numeric["qlinear_output_width"]},
+        },
+        "schedule": {
+            "kind": "serial_rmsnorm_then_single_mac_qlinear",
+            "nodes": [
+                {"id": "attn_norm", "schedule": "serial"},
+                {"id": "q_proj", "schedule": "single_mac_serial"},
+            ],
+        },
+        "placement": artifact["placement"],
+        "backend": {
+            "rms_engine": "rtl/rmsnorm_serial_engine.sv",
+            "qlinear_engine": "rtl/qlinear_engine.sv",
+            "wrapper": "block_slice_generated.sv",
+            "testbench": "tb_block_slice_generated.sv",
+        },
+        "verification": {
+            "reference": "block_slice_artifact.json:test_vectors",
+            "source_trace_checkpoint": "q_proj",
+            "dimension_slice": artifact["slice"]["dimension_slice"],
+        },
+    }
+
+
+def render_wrapper(ir: dict, artifact: dict) -> str:
+    shape = ir["shape"]
+    numeric = artifact["numeric"]
+    rms_weight_assigns = "\n".join(
+        f"    assign rms_weight_vec[{idx}*RMS_WEIGHT_W +: RMS_WEIGHT_W] = {sv_int(value, numeric['rms_weight_width'])};"
+        for idx, value in enumerate(artifact["weights"]["attn_norm_q16"])
+    )
+    q_weight_cases = []
+    for row_idx, row in enumerate(artifact["weights"]["q_proj_q8"]):
+        for col_idx, value in enumerate(row):
+            q_weight_cases.append(f"            16'h{row_idx:02x}{col_idx:02x}: q_weight_value = {sv_int(value, 8)};")
+    bridge_assigns = "\n".join(
+        f"    assign q_input_vec[{idx}*Q_IN_W +: Q_IN_W] = sat_to_q8(rms_output_vec[{idx}*RMS_OUT_W +: RMS_OUT_W]);"
+        for idx in range(shape["input_dim"])
+    )
+    return f"""`timescale 1ns/1ps
+
+module block_slice_generated #(
+    parameter int IN_DIM = {shape["input_dim"]},
+    parameter int OUT_DIM = {shape["output_dim"]},
+    parameter int IN_W = {numeric["input_width"]},
+    parameter int RMS_WEIGHT_W = {numeric["rms_weight_width"]},
+    parameter int RMS_OUT_W = {numeric["rms_output_width"]},
+    parameter int Q_IN_W = {numeric["qlinear_input_width"]},
+    parameter int Q_WEIGHT_W = {numeric["qlinear_weight_width"]},
+    parameter int Q_ACC_W = {numeric["qlinear_acc_width"]},
+    parameter int OUT_W = {numeric["qlinear_output_width"]},
+    parameter int Q_SHIFT = {numeric["qlinear_shift"]},
+    parameter int RMS_EPS = {numeric["rms_eps"]}
+) (
+    input  logic clk,
+    input  logic rst,
+    input  logic start,
+    input  logic signed [IN_DIM*IN_W-1:0] input_vec,
+    output logic busy,
+    output logic done,
+    output logic signed [OUT_DIM*OUT_W-1:0] output_vec
+);
+
+    typedef enum logic [1:0] {{
+        ST_IDLE,
+        ST_RMS,
+        ST_LINEAR
+    }} state_t;
+
+    state_t state;
+    logic rms_start;
+    logic rms_busy;
+    logic rms_done;
+    logic q_start;
+    logic q_busy;
+    logic q_done;
+    logic signed [IN_DIM*RMS_WEIGHT_W-1:0] rms_weight_vec;
+    logic signed [IN_DIM*RMS_OUT_W-1:0] rms_output_vec;
+    logic signed [IN_DIM*Q_IN_W-1:0] q_input_vec;
+    logic [7:0] q_weight_row;
+    logic [7:0] q_weight_col;
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic [7:0] q_bias_row;
+    /* verilator lint_on UNUSEDSIGNAL */
+    logic signed [Q_WEIGHT_W-1:0] q_weight_value;
+    logic signed [Q_ACC_W-1:0] q_bias_value;
+
+{rms_weight_assigns}
+
+    function automatic logic signed [Q_IN_W-1:0] sat_to_q8(input logic signed [RMS_OUT_W-1:0] value);
+        logic signed [RMS_OUT_W-1:0] out_max;
+        logic signed [RMS_OUT_W-1:0] out_min;
+        begin
+            out_max = {{{{(RMS_OUT_W-Q_IN_W+1){{1'b0}}}}, {{(Q_IN_W-1){{1'b1}}}}}};
+            out_min = {{{{(RMS_OUT_W-Q_IN_W+1){{1'b1}}}}, {{(Q_IN_W-1){{1'b0}}}}}};
+            if (value > out_max) begin
+                sat_to_q8 = {{1'b0, {{(Q_IN_W-1){{1'b1}}}}}};
+            end else if (value < out_min) begin
+                sat_to_q8 = {{1'b1, {{(Q_IN_W-1){{1'b0}}}}}};
+            end else begin
+                sat_to_q8 = value[Q_IN_W-1:0];
+            end
+        end
+    endfunction
+
+{bridge_assigns}
+
+    always_comb begin
+        case ({{q_weight_row, q_weight_col}})
+{chr(10).join(q_weight_cases)}
+            default: q_weight_value = 8'sd0;
+        endcase
+    end
+
+    assign q_bias_value = '0;
+
+    rmsnorm_serial_engine #(
+        .DIM(IN_DIM),
+        .IN_W(IN_W),
+        .WEIGHT_W(RMS_WEIGHT_W),
+        .OUT_W(RMS_OUT_W),
+        .ACC_W(48),
+        .EPS(RMS_EPS)
+    ) attn_norm (
+        .clk(clk),
+        .rst(rst),
+        .start(rms_start),
+        .input_vec(input_vec),
+        .weight_vec(rms_weight_vec),
+        .busy(rms_busy),
+        .done(rms_done),
+        .output_vec(rms_output_vec)
+    );
+
+    qlinear_engine #(
+        .IN_DIM(IN_DIM),
+        .OUT_DIM(OUT_DIM),
+        .IN_W(Q_IN_W),
+        .W_W(Q_WEIGHT_W),
+        .ACC_W(Q_ACC_W),
+        .OUT_W(OUT_W),
+        .SHIFT(Q_SHIFT)
+    ) q_proj (
+        .clk(clk),
+        .rst(rst),
+        .start(q_start),
+        .input_vec(q_input_vec),
+        .weight_value(q_weight_value),
+        .bias_value(q_bias_value),
+        .weight_row(q_weight_row),
+        .weight_col(q_weight_col),
+        .bias_row(q_bias_row),
+        .busy(q_busy),
+        .done(q_done),
+        .output_vec(output_vec)
+    );
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            state <= ST_IDLE;
+            busy <= 1'b0;
+            done <= 1'b0;
+            rms_start <= 1'b0;
+            q_start <= 1'b0;
+        end else begin
+            done <= 1'b0;
+            rms_start <= 1'b0;
+            q_start <= 1'b0;
+
+            case (state)
+                ST_IDLE: begin
+                    busy <= 1'b0;
+                    if (start) begin
+                        busy <= 1'b1;
+                        rms_start <= 1'b1;
+                        state <= ST_RMS;
+                    end
+                end
+
+                ST_RMS: begin
+                    busy <= 1'b1 | rms_busy;
+                    if (rms_done) begin
+                        q_start <= 1'b1;
+                        state <= ST_LINEAR;
+                    end
+                end
+
+                ST_LINEAR: begin
+                    busy <= 1'b1 | q_busy;
+                    if (q_done) begin
+                        busy <= 1'b0;
+                        done <= 1'b1;
+                        state <= ST_IDLE;
+                    end
+                end
+
+                default: begin
+                    state <= ST_IDLE;
+                end
+            endcase
+        end
+    end
+endmodule
+"""
+
+
+def render_tb(ir: dict, artifact: dict) -> str:
+    shape = ir["shape"]
+    input_w = artifact["numeric"]["input_width"]
+    output_w = artifact["numeric"]["qlinear_output_width"]
+    vec = artifact["test_vectors"][0]
+    input_args = ", ".join(sv_int(value, input_w) for value in vec["input"])
+    output_args = ", ".join(sv_int(value, output_w) for value in vec["expected"])
+    input_task_args = ",\n".join(
+        f"        input logic signed [{input_w - 1}:0] x{idx}" for idx in range(shape["input_dim"])
+    )
+    output_task_args = ",\n".join(
+        f"        input logic signed [{output_w - 1}:0] y{idx}" for idx in range(shape["output_dim"])
+    )
+    input_assigns = "\n".join(
+        f"            input_vec[{idx}*IN_W +: IN_W] = x{idx};" for idx in range(shape["input_dim"])
+    )
+    checks = " || ".join(f"out_at({idx}) !== y{idx}" for idx in range(shape["output_dim"]))
+    output_values = ", ".join(f"out_at({idx})" for idx in range(shape["output_dim"]))
+    expected_values = ", ".join(f"y{idx}" for idx in range(shape["output_dim"]))
+    formats = ",".join(["%0d"] * shape["output_dim"])
+    return f"""`timescale 1ns/1ps
+
+module tb_block_slice_generated;
+    localparam int IN_DIM = {shape["input_dim"]};
+    localparam int OUT_DIM = {shape["output_dim"]};
+    localparam int IN_W = {input_w};
+    localparam int OUT_W = {output_w};
+
+    logic clk;
+    logic rst = 1'b1;
+    logic start = 1'b0;
+    logic busy;
+    logic done;
+    logic signed [IN_DIM*IN_W-1:0] input_vec;
+    logic signed [OUT_DIM*OUT_W-1:0] output_vec;
+
+    block_slice_generated dut (
+        .clk(clk),
+        .rst(rst),
+        .start(start),
+        .input_vec(input_vec),
+        .busy(busy),
+        .done(done),
+        .output_vec(output_vec)
+    );
+
+    initial clk = 1'b0;
+
+    /* verilator lint_off BLKSEQ */
+    always #5 clk = ~clk;
+    /* verilator lint_on BLKSEQ */
+
+    function automatic logic signed [OUT_W-1:0] out_at(input int idx);
+        out_at = output_vec[idx*OUT_W +: OUT_W];
+    endfunction
+
+    task automatic run_case(
+{input_task_args},
+{output_task_args}
+    );
+        begin
+{input_assigns}
+            @(negedge clk);
+            start = 1'b1;
+            @(negedge clk);
+            start = 1'b0;
+
+            wait (busy);
+            wait (done);
+            @(posedge clk);
+
+            $display("output=({formats})", {output_values});
+            if ({checks}) begin
+                $display("FAIL expected=({formats})", {expected_values});
+                $fatal;
+            end
+        end
+    endtask
+
+    initial begin
+        $dumpfile("build/block_slice_generated.vcd");
+        $dumpvars(0, tb_block_slice_generated);
+        input_vec = '0;
+        repeat (2) @(negedge clk);
+        rst = 1'b0;
+
+        run_case({input_args}, {output_args});
+
+        $display("PASS");
+        $finish;
+    end
+endmodule
+"""
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model-dir", type=Path, default=Path("models/SmolLM2-135M"))
+    parser.add_argument("--plan-dir", type=Path, default=Path("generated/smollm2_block_plan"))
+    parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
+    parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_slice"))
+    parser.add_argument("--in-dim", type=int, default=4)
+    parser.add_argument("--out-dim", type=int, default=3)
+    args = parser.parse_args()
+
+    artifact = build_artifact(args.model_dir, args.plan_dir, args.trace_dir, args.in_dim, args.out_dim)
+    ir = build_ir(artifact)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    (args.out_dir / "block_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")
+    (args.out_dir / "block_slice_ir.json").write_text(json.dumps(ir, indent=2) + "\n")
+    (args.out_dir / "block_slice_generated.sv").write_text(render_wrapper(ir, artifact))
+    (args.out_dir / "tb_block_slice_generated.sv").write_text(render_tb(ir, artifact))
+    vec = artifact["test_vectors"][0]
+    print(f"wrote {args.out_dir}")
+    print(f"nodes={artifact['nodes']}")
+    print(f"slice={artifact['slice']['out_dim']}x{artifact['slice']['in_dim']}")
+    print(f"expected={vec['expected']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -133,6 +133,13 @@ final hidden_out checkpoint:         q8 absolute error <= 4
 
 ## Before Full RTL
 
-Do not generate the full transformer block in one jump. The next implementation
-step is a generated RTL slice for `attn_norm -> q_proj` that consumes this plan
-and trace, then checks the RTL output against the `q_proj` checkpoint.
+Do not generate the full transformer block in one jump. The first generated RTL
+slice now covers `attn_norm -> q_proj` as a 4-input x 3-output smoke test:
+
+```bash
+make smollm2-block-slice-all
+```
+
+The next implementation step is to remove the current qlinear address-width
+bottleneck and generate at least one full 576-input q_proj output row that can
+be checked against the `q_proj` checkpoint tolerance.

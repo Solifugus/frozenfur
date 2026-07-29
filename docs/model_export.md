@@ -127,6 +127,19 @@ node sequence, and records the q8 checkpoint vectors named by
 `block_graph_plan.json`. It is the reference contract for the next generated RTL
 slice.
 
+Run the first generated transformer-block RTL slice:
+
+```bash
+make smollm2-block-slice-all
+```
+
+This emits `generated/smollm2_block_slice/block_slice_ir.json`,
+`block_slice_artifact.json`, `block_slice_generated.sv`, and
+`tb_block_slice_generated.sv`. The current slice covers `attn_norm -> q_proj`
+for 4 inputs x 3 outputs, using real layer-0 weights and block placement
+metadata. It is a generated RTL smoke test, not a full 576-wide q_proj
+checkpoint match yet.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

@@ -298,3 +298,19 @@ Decision:
   <= 4 for `hidden_out`
 - first RTL generation should cover a small subgraph, starting with
   `attn_norm -> q_proj`, before expanding to the full block
+
+## 2026-07-29: First Block RTL Is Dimension-Sliced
+
+The first generated transformer-block RTL slice is intentionally smaller than a
+real SmolLM2 projection.
+
+Decision:
+
+- generate `attn_norm -> q_proj` first, because it is the first real planned
+  block subgraph
+- keep it at 4 inputs x 3 outputs for the initial HDL smoke test
+- mark the artifact as `dimension_slice = true`
+- keep `block0_attention` on `chip0` placement metadata in the artifact/IR
+- do not claim this as a full `q_proj` checkpoint match
+- next step is a full-row q_proj path, which requires widening the qlinear
+  row/column address interface beyond the current 8-bit fields
