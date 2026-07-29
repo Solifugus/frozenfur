@@ -264,3 +264,21 @@ Decision:
 - keep tensor sharding out of scope for now
 - keep adapters in the producer block for the initial graph examples
 - validate multi-chip placement at the IR level before generating multi-chip RTL
+
+## 2026-07-29: Plan Transformer Block Before RTL
+
+The project now exports a plan-only graph for one SmolLM2 decoder block.
+
+Decision:
+
+- do not generate full transformer-block RTL directly from the model yet
+- first validate the block node order, dimensions, placement, and packet
+  boundaries
+- split the first planned block into an attention-side block on `chip0` and an
+  MLP-side block on `chip1`
+- packetize the attention residual handoff to the MLP block as signed int8,
+  dim 576
+- require a Python reference trace for named checkpoints before RTL generation
+
+This keeps the flow compiler-oriented: model config -> graph plan -> reference
+trace -> generated RTL.

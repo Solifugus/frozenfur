@@ -105,6 +105,16 @@ This emits `generated/smollm2_partitioned_graph/graph_ir.json` with `rms0` and
 `bridge0` placed on `chip0`, `linear0` placed on `chip1`, and
 `e_bridge0_linear0` represented as a `hidden_state_packet` edge.
 
+Run the plan-only SmolLM2 transformer-block graph:
+
+```bash
+make smollm2-block-plan-all
+```
+
+This emits `generated/smollm2_block_plan/block_graph_plan.json`. It validates
+the block node list, SmolLM2 dimensions, attention/MLP layer-block placement,
+and packetized residual handoff edges. It does not generate full block RTL.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

@@ -16,7 +16,9 @@ first tiny generated composition, RMSNorm feeding qlinear, is implemented and
 verified. A first canonical graph IR skeleton is emitted and validated for that
 composition, including block partition metadata and local edge transport fields.
 A two-block graph partition example is also generated and validated, with a
-packetized hidden-state edge from `chip0` to `chip1`.
+packetized hidden-state edge from `chip0` to `chip1`. A plan-only SmolLM2
+transformer-block graph is generated and validated before any full-block RTL is
+generated.
 
 Current runnable checks:
 
@@ -32,12 +34,13 @@ make rmsnorm-serial-all
 make smollm2-rmsnorm-all
 make smollm2-composed-all
 make smollm2-partition-all
+make smollm2-block-plan-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all'
 ```
 
 Result:
@@ -57,6 +60,7 @@ Result:
 - Generated composed SmolLM2 slice path passed IR validation, simulation, lint,
   and `synth -noabc`.
 - Generated two-block graph partition example passed graph IR validation.
+- Plan-only SmolLM2 transformer-block graph passed validation.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -144,6 +148,14 @@ Result:
   It assigns `rms0` and `bridge0` to `chip0`, assigns `linear0` to `chip1`, and
   packetizes the bridge-to-linear edge.
 
+- `scripts/export_block_plan.py`
+  Exports a plan-only SmolLM2 transformer-block graph from the local model
+  config. It does not generate RTL.
+
+- `scripts/validate_block_plan.py`
+  Validates SmolLM2 dimensions, planned transformer-block nodes, edge
+  transports, and layer-block placement.
+
 - `scripts/download_model.py`
   Downloads the minimal SmolLM2 safetensors/config files into the workspace.
 
@@ -164,6 +176,10 @@ Result:
 
 - `docs/graph_ir.md`
   Notes on the first graph IR skeleton and the upcoming partitioning checkpoint.
+
+- `docs/transformer_block_plan.md`
+  Notes on the plan-only SmolLM2 transformer-block graph and its validation
+  contract.
 
 ## Latest Synthesis Snapshot
 
@@ -289,24 +305,35 @@ transport: hidden_state_packet, signed int8, dim 4
 validation: scripts/validate_graph_ir.py
 ```
 
+Generated SmolLM2 transformer-block graph plan:
+
+```text
+path: generated/smollm2_block_plan/block_graph_plan.json
+nodes: 15
+edges: 21
+partitioning: block0_attention on chip0, block1_mlp on chip1
+packet edges: e_attn_residual_mlp_norm, e_attn_residual_mlp_residual
+packet format: hidden_state_packet, signed int8, dim 576
+validation: scripts/validate_block_plan.py
+```
+
 ## Next Action
 
-Define the first transformer-block graph plan without generating full block RTL
-yet.
+Build the Python reference trace exporter for the planned transformer block
+before generating full block RTL.
 
 Target output:
 
 ```text
-transformer-block graph plan
-    -> list required nodes for one SmolLM2 block
-    -> identify packetizable hidden-state boundaries
-    -> keep layer-block partitioning as the first multi-chip strategy
-    -> define validation before RTL generation
+transformer-block reference trace
+    -> load one SmolLM2 block tensors from safetensors
+    -> run the planned node sequence in Python
+    -> emit checkpoint vectors named by block_graph_plan.json
+    -> define quantization tolerances before RTL generation
 ```
 
-This is the checkpoint the user asked not to miss. Do not generate a full
-transformer block RTL until the block graph plan and validation contract are
-written down.
+Do not generate full transformer block RTL until a Python trace exists for the
+planned checkpoints.
 
 Multi-chip note:
 
@@ -329,7 +356,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all'
    ```
 
 4. Continue from the "Next Action" section above.

@@ -280,9 +280,27 @@ Current result:
 
 Remaining before M4:
 
-- define the one-block transformer graph plan
-- identify which transformer-block edges can become chip packet boundaries
-- write the validation contract before generating full block RTL
+- export a Python reference trace for the planned block checkpoints
+- define quantization tolerance before generating full block RTL
+
+### M3.6: Transformer Block Graph Plan
+
+Status: complete.
+
+Define the graph shape, node list, placement, and packetizable boundaries for one
+SmolLM2 decoder block before generating full block RTL.
+
+Current result:
+
+- implemented `scripts/export_block_plan.py`
+- implemented `scripts/validate_block_plan.py`
+- added `make smollm2-block-plan-all`
+- added `docs/transformer_block_plan.md`
+- generated a 15-node, 21-edge block plan from `models/SmolLM2-135M/config.json`
+- attention-side block is placed on `chip0`
+- MLP-side block is placed on `chip1`
+- residual handoff edges are `hidden_state_packet`, signed int8, dim 576
+- no full block RTL is generated yet
 
 ### M4: One Real Transformer Block
 
