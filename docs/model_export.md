@@ -1,0 +1,138 @@
+# Model Export
+
+The first exporter lives at `scripts/export_linear.py`.
+
+It currently supports two sources:
+
+- `sample`: deterministic built-in floating-point weights, quantized to int8
+  and emitted as generated RTL/testbench artifacts.
+- `hf`: a local Hugging Face safetensors checkpoint directory.
+
+The generated artifact directory contains:
+
+- `linear_artifact.json`
+- `linear_ir.json`
+- `qlinear_generated.sv`, a model-specific constant wrapper
+- `tb_qlinear_generated.sv`
+
+The backend renderer uses `linear_ir.json` as the contract for shape, numeric
+formats, quantization shift, memory layout, and backend file names. The artifact
+JSON carries the actual constants and reference vectors.
+
+The reusable datapath/control engine is source RTL:
+
+- `rtl/qlinear_engine.sv`
+
+Run the offline sample path:
+
+```bash
+make generated-all
+```
+
+This now validates `linear_ir.json` before simulation/lint/synthesis.
+
+Run the real SmolLM2 tensor-slice path after downloading the model:
+
+```bash
+make smollm2-linear-all
+```
+
+This path also validates the IR.
+
+Run the real SmolLM2 RMSNorm scale-slice path:
+
+```bash
+make smollm2-rmsnorm-all
+```
+
+This exports `model.layers.0.input_layernorm.weight`, validates
+`rmsnorm_ir.json`, simulates the generated wrapper, runs Verilator lint, and
+runs a `synth -noabc` synthesis check.
+
+The generated RMSNorm path is schedule-selectable. The default is the serialized
+backend:
+
+```bash
+python3 scripts/export_rmsnorm.py \
+  --model-dir models/SmolLM2-135M \
+  --tensor model.layers.0.input_layernorm.weight \
+  --dim 4 \
+  --out-dir generated/smollm2_rmsnorm \
+  --schedule serial
+```
+
+The wider one-cycle-style backend remains available for comparison:
+
+```bash
+python3 scripts/export_rmsnorm.py \
+  --model-dir models/SmolLM2-135M \
+  --tensor model.layers.0.input_layernorm.weight \
+  --dim 4 \
+  --out-dir generated/smollm2_rmsnorm \
+  --schedule parallel_static
+```
+
+Run the first tiny generated composition:
+
+```bash
+make smollm2-composed-all
+```
+
+This composes the generated SmolLM2 RMSNorm slice with the generated SmolLM2
+qlinear slice:
+
+```text
+rmsnorm input:      [120, -80, 40, -160]
+rmsnorm output:     [4, -4, -3, 10]
+bridge to int8:     [4, -4, -3, 10]
+qlinear output:     [-541, 38, -55]
+```
+
+The composition emits `composed_artifact.json`, `composed_ir.json`,
+`graph_ir.json`, `composed_generated.sv`, and `tb_composed_generated.sv`.
+
+`graph_ir.json` is the first canonical graph IR skeleton. It names graph
+inputs/outputs, nodes, typed edges, schedules, backend hooks, verification
+checkpoints, and one-chip placement hooks.
+
+The Hugging Face path is intended to start with a small slice of one real tensor:
+
+```bash
+python3 scripts/export_linear.py \
+  --source hf \
+  --model-dir models/SmolLM2-135M \
+  --tensor model.layers.0.mlp.down_proj.weight \
+  --row-limit 3 \
+  --col-limit 4 \
+  --out-dir generated/linear
+```
+
+The goal is not to compile the whole model yet. The goal is to prove this
+sequence:
+
+```text
+real checkpoint tensor
+    -> quantized artifact
+    -> canonical linear IR
+    -> generated RTL
+    -> generated testbench
+    -> passing simulation
+```
+
+Python dependencies for the real checkpoint path are listed in
+`requirements-export.txt`.
+
+Create the local exporter environment:
+
+```bash
+python3 -m venv .venv-export
+. .venv-export/bin/activate
+pip install -r requirements-export.txt
+```
+
+Download the minimal checkpoint files:
+
+```bash
+. .venv-export/bin/activate
+python scripts/download_model.py
+```

@@ -1,0 +1,311 @@
+# Progress
+
+## Current Status
+
+The project has a working local open-source HDL flow, a first verified
+frozen-inference RTL primitive, a reusable qlinear engine, and a generated
+RTL/testbench flow for a real SmolLM2 checkpoint tensor slice. The generated
+linear flow now emits and validates a first canonical linear IR artifact, and
+the backend renderer consumes that IR as its shape/numeric/backend contract. A
+first fixed-point RMSNorm approximation primitive is implemented and verified,
+a serialized RMSNorm baseline is implemented and verified, and the generated
+SmolLM2 RMSNorm scale-slice flow now has schedule-selectable backends. Generated
+op IRs now include a default single-chip `device_topology` and `placement`
+scaffold so one-chip and future multi-chip flows share the same contract. The
+first tiny generated composition, RMSNorm feeding qlinear, is implemented and
+verified. A first canonical graph IR skeleton is emitted and validated for that
+composition.
+
+Current runnable checks:
+
+```bash
+make sim
+make lint
+make synth
+make all
+make generated-all
+make smollm2-linear-all
+make rmsnorm-all
+make rmsnorm-serial-all
+make smollm2-rmsnorm-all
+make smollm2-composed-all
+```
+
+Verified most recently:
+
+```bash
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all'
+```
+
+Result:
+
+- Icarus simulation passed.
+- Verilator lint passed.
+- Yosys synthesis passed.
+- Static hand-written qlinear block passed.
+- Generated sample qlinear block passed.
+- Generated SmolLM2 tensor-slice qlinear block passed.
+- Linear IR validation passed for sample and SmolLM2 tensor-slice artifacts.
+- Static RMSNorm approximation passed simulation, lint, and synthesis.
+- Serialized static RMSNorm approximation passed simulation, lint, and
+  synthesis.
+- Generated serial SmolLM2 RMSNorm scale-slice path passed IR validation,
+  simulation, lint, and `synth -noabc`.
+- Generated composed SmolLM2 slice path passed IR validation, simulation, lint,
+  and `synth -noabc`.
+- Alternate generated parallel RMSNorm schedule passed IR validation,
+  simulation, and lint in `/tmp`.
+- Generated linear and RMSNorm IR placement validation passed for default
+  single-device placement.
+
+## Implemented Files
+
+- `rtl/qlinear_static.sv`
+  Sequential frozen signed int8 linear layer with int32 accumulation and int16
+  quantized output.
+
+- `rtl/qlinear_engine.sv`
+  Reusable qlinear datapath/control engine. It requests model-specific
+  `weight_value` and `bias_value` through row/column query outputs; generated
+  wrappers provide the frozen constants.
+
+- `rtl/rmsnorm_static.sv`
+  Static 4-wide fixed-point RMSNorm approximation. It uses frozen Q8 scale
+  weights, computes mean square, approximates the RMS denominator as a
+  power-of-two shift, and emits signed int16 outputs.
+
+- `rtl/rmsnorm_serial_static.sv`
+  Serialized 4-wide fixed-point RMSNorm approximation. It uses the same
+  power-of-two denominator approximation as `rmsnorm_static`, but computes the
+  reduction and output elements across cycles to reduce combinational area.
+
+- `rtl/rmsnorm_engine.sv`
+  Reusable RMSNorm approximation engine. Generated wrappers provide frozen
+  packed Q8 scale weights.
+
+- `rtl/rmsnorm_serial_engine.sv`
+  Reusable serialized RMSNorm approximation engine. Generated wrappers provide
+  frozen packed Q8 scale weights, and the engine exposes `start`, `busy`, and
+  `done` for latency-visible composition.
+
+- `sim/tb_qlinear_static.sv`
+  Testbench with two checked input/output cases and waveform dump.
+
+- `sim/tb_rmsnorm_static.sv`
+  Testbench with two checked RMSNorm approximation cases.
+
+- `sim/tb_rmsnorm_serial_static.sv`
+  Testbench with the same two checked RMSNorm approximation cases for the
+  serialized implementation.
+
+- `Makefile`
+  Provides static qlinear, generated sample, generated SmolLM2 tensor-slice,
+  static RMSNorm, serialized RMSNorm, and generated SmolLM2 RMSNorm targets.
+
+- `scripts/export_linear.py`
+  Exports a frozen linear tensor into an artifact JSON file, a generated
+  canonical linear IR JSON file, a generated constant wrapper, and a generated
+  checked testbench. The backend renderer reads shape, numeric formats,
+  quantization shift, and backend filenames from `linear_ir.json`, while
+  artifact payload supplies constants and test vectors. Supports deterministic
+  `sample` data and local Hugging Face safetensors checkpoints.
+
+- `scripts/validate_linear_ir.py`
+  Validates the first linear IR contract against `linear_artifact.json`.
+
+- `scripts/export_rmsnorm.py`
+  Exports a frozen RMSNorm scale vector from a SmolLM2 safetensors checkpoint
+  into artifact/IR/generated RTL/generated testbench files. Supports
+  `--schedule serial` and `--schedule parallel_static`.
+
+- `scripts/validate_rmsnorm_ir.py`
+  Validates the RMSNorm IR contract against `rmsnorm_artifact.json`, including
+  schedule/backend consistency.
+
+- `scripts/export_composed.py`
+  Exports a tiny generated composition where the generated SmolLM2 RMSNorm slice
+  feeds the generated SmolLM2 qlinear slice through an explicit signed
+  saturating int16-to-int8 bridge.
+
+- `scripts/validate_composed_ir.py`
+  Validates the first composition IR contract against `composed_artifact.json`.
+
+- `scripts/validate_graph_ir.py`
+  Validates the first canonical graph IR skeleton against
+  `composed_artifact.json`.
+
+- `scripts/download_model.py`
+  Downloads the minimal SmolLM2 safetensors/config files into the workspace.
+
+- `requirements-export.txt`
+  Python dependencies for the model-export path.
+
+- `docs/inference_hardware_notes.md`
+  Notes on the frozen quantized inference hardware direction.
+
+- `docs/roadmap.md`
+  Milestones and long-term plan.
+
+- `docs/decisions.md`
+  Durable architectural decisions.
+
+- `docs/model_export.md`
+  Notes and commands for the checkpoint tensor export path.
+
+- `docs/graph_ir.md`
+  Notes on the first graph IR skeleton and the upcoming partitioning checkpoint.
+
+## Latest Synthesis Snapshot
+
+Yosys, generic synthesis of `qlinear_static`:
+
+```text
+ports: 7
+port bits: 85
+cells: 1101
+state flops: 86 total SDFF/SDFFE cells
+reported problems: 0
+```
+
+This is not a board-specific utilization estimate. It is only a generic
+synthesis sanity check.
+
+Yosys, generic synthesis of generated SmolLM2 tensor slice:
+
+```text
+tensor: model.layers.0.mlp.down_proj.weight
+slice: 3 rows x 4 columns
+ports: 7
+port bits: 85
+cells: 1268 including qlinear_engine submodule
+state flops: 86 total SDFF/SDFFE cells
+reported problems: 0
+```
+
+Generated test vector:
+
+```text
+input:    [-15, 2, -12, 5]
+expected: [338, -256, 40]
+```
+
+Generated IR:
+
+```text
+path: generated/smollm2_linear/linear_ir.json
+ir_version: 1
+op: linear
+source tensor: model.layers.0.mlp.down_proj.weight
+shape: 3 outputs x 4 inputs
+schedule: single_mac_serial
+memory: generated_case_rom
+```
+
+Yosys, generic synthesis of `rmsnorm_static`:
+
+```text
+approximation: power-of-two RMS denominator shift
+ports: 6
+port bits: 132
+cells: 5548
+state flops: 45 total SDFF/SDFFE cells
+reported problems: 0
+```
+
+Yosys, generic synthesis of `rmsnorm_serial_static`:
+
+```text
+approximation: same power-of-two RMS denominator shift
+schedule: serialized reduction plus serialized output
+ports: 7
+port bits: 133
+cells: 2360
+state flops: 188 total DFF/SDFF/SDFFE cells
+reported problems: 0
+```
+
+This is a useful FPGA tradeoff: about 57 percent fewer generic cells than the
+parallel static RMSNorm baseline, at the cost of more registers and roughly
+`2*DIM` active cycles for a vector after `start`.
+
+Yosys, generated SmolLM2 RMSNorm scale slice:
+
+```text
+tensor: model.layers.0.input_layernorm.weight
+slice: first 4 scale weights
+schedule: serial
+weights_q8: [5, 5, -9, -8]
+test input: [120, -80, 40, -160]
+expected: [4, -4, -3, 10]
+synthesis check: synth -noabc
+cells: 5077 before ABC mapping
+reported problems: 0
+```
+
+Yosys, generated SmolLM2 RMSNorm -> qlinear composition:
+
+```text
+ops: serial RMSNorm slice -> signed saturating int16-to-int8 bridge -> qlinear slice
+input: [120, -80, 40, -160]
+rmsnorm expected: [4, -4, -3, 10]
+bridge expected: [4, -4, -3, 10]
+final expected: [-541, 38, -55]
+synthesis check: synth -noabc
+cells: 7176 before ABC mapping
+reported problems: 0
+```
+
+Generated graph IR:
+
+```text
+path: generated/smollm2_composed/graph_ir.json
+op: graph
+nodes: rms0, bridge0, linear0
+edges: graph.hidden_in -> rms0 -> bridge0 -> linear0 -> graph.linear_out
+placement: single_device_full_graph on chip0
+validation: scripts/validate_graph_ir.py
+```
+
+## Next Action
+
+Explicitly handle the multi-chip partitioning checkpoint before generating a
+full transformer block.
+
+Target output:
+
+```text
+block-aware placement plan
+    -> preserve one-chip graph as the degenerate case
+    -> define layer-block placement fields
+    -> define hidden-state packet edges between chips
+    -> decide where adapters/bridges live at chip boundaries
+```
+
+This is the checkpoint the user asked not to miss. Do not generate a full
+transformer block until the graph/block IR has block-aware placement fields.
+
+Multi-chip note:
+
+```text
+Current generated ops use:
+device_topology.devices = [chip0]
+placement.partition_kind = full_op
+placement.shard.count = 1
+```
+
+When the project reaches block-level IR, revisit this and choose real
+layer-block placement fields before generating a full transformer block.
+
+## Resume Procedure
+
+For a future session:
+
+1. Read this file.
+2. Read `docs/roadmap.md` and `docs/decisions.md`.
+3. Run:
+
+   ```bash
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all'
+   ```
+
+4. Continue from the "Next Action" section above.

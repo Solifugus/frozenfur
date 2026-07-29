@@ -1,0 +1,217 @@
+# Decisions
+
+## 2026-07-28: Project Artifact Is a Compiler/Flow
+
+The main deliverable is not one hand-written RTL implementation of one model.
+The main deliverable is a repeatable process that can be rerun for another model
+later.
+
+Boundary:
+
+```text
+model-specific adapter
+    -> canonical hardware IR
+    -> quantizer/scheduler/memory compiler
+    -> RTL and test-vector generator
+```
+
+## 2026-07-28: Start With Frozen Inference
+
+The model is frozen before hardware generation:
+
+- no FPGA-side fine-tuning
+- no dynamic model modification
+- fixed topology
+- fixed quantization
+- fixed weights/constants
+- minimal control required for inference
+
+This matches the long-term goal of eventually burning an LLM-like inference
+engine into silicon.
+
+## 2026-07-28: Do Not Replicate a GPU
+
+The design should avoid GPU-style generality unless it is necessary for
+correctness or model portability. The expected hardware style is a scheduled,
+model-specific inference datapath with reusable primitives and compiled memory
+layout.
+
+## 2026-07-28: First Candidate Model
+
+Use `HuggingFaceTB/SmolLM2-135M` as the first real model candidate.
+
+Reasons:
+
+- small enough to inspect and process locally
+- real decoder-only transformer
+- conventional enough to teach the compiler path
+- Apache-2.0 license
+- part of a family that scales to larger variants
+
+Do not start with the instruct variant. Use the base model first to validate raw
+inference.
+
+## 2026-07-28: First Hardware Primitive
+
+Start with a signed int8 frozen linear layer:
+
+```text
+int8 input vector
+    -> int8 frozen weights
+    -> int32 accumulation
+    -> fixed right shift
+    -> int16 output
+```
+
+The initial RTL reuses one multiply-accumulate datapath across rows and columns.
+This is intentionally small and slow; it is a correctness and flow milestone.
+
+## 2026-07-28: Preferred FPGA Class
+
+Prefer Lattice ECP5 for serious FPGA experiments. ECP5-85F is the preferred
+first serious target when available.
+
+iCE40 is acceptable for learning the tool flow, but it is too small to be the
+main target for the LLM-to-hardware direction.
+
+## 2026-07-28: Avoid PyTorch for Initial Tensor Export
+
+The first real checkpoint export path reads safetensors directly and converts
+BF16 values to Python floats from raw bits. This keeps the exporter lightweight:
+`numpy`, `safetensors`, and `huggingface_hub` are enough for the current slice
+export path.
+
+PyTorch may still be useful later for full-model reference traces, but it is not
+required for the first real tensor-to-RTL milestone.
+
+## 2026-07-28: Generated Linear Data Uses a Reusable Engine
+
+The linear exporter no longer emits a full bespoke datapath for each tensor
+slice. It emits a model-specific wrapper containing frozen constants and
+instantiates `rtl/qlinear_engine.sv`.
+
+This keeps datapath/control changes in source RTL while generated files carry
+model-specific data and test vectors. That boundary is closer to the intended
+model frontend -> IR -> backend architecture.
+
+## 2026-07-28: Linear IR Version 1
+
+The first canonical IR artifact is `linear_ir.json` with `ir_version: 1`.
+
+It records:
+
+- source tensor identity
+- linear shape
+- signed integer numeric formats
+- symmetric per-tensor quantization
+- arithmetic-right-shift requantization
+- single-MAC serial schedule
+- generated case-ROM storage layout
+- generated backend file names
+- verification vector count
+
+Backend generation consumes this IR for shape, numeric formats, quantization
+shift, memory layout, and backend filenames. Artifact payload still carries
+large value arrays and test vectors.
+
+## 2026-07-28: RMSNorm Starts With Power-of-Two Approximation
+
+The first RMSNorm primitive computes mean square, but approximates the RMS
+denominator as a power-of-two shift derived from the mean-square magnitude.
+
+Reason:
+
+- an exact integer square root plus variable division simulated correctly but
+  took too long to synthesize for a first baseline
+- the power-of-two approximation passes simulation, lint, and synthesis
+- the approximation makes the resource/accuracy tradeoff explicit before
+  optimizing or introducing a reciprocal lookup/Newton step later
+
+## 2026-07-28: Multi-Chip Placement Uses One-Chip As Degenerate Case
+
+The project should support splitting larger frozen models across multiple chips,
+but early FPGA tests should still work on one device.
+
+Decision:
+
+- generated op IRs include `device_topology` and `placement`
+- current generated ops use one logical device, `chip0`
+- current partition kind is `full_op`
+- one-chip execution is represented as `shard.count = 1`
+- add block-aware placement/partition fields before full transformer-block IR
+- start with layer-block partitioning and hidden-state packet interfaces
+
+This checkpoint is now recorded as M3.5 so it is not missed.
+
+## 2026-07-28: Prefer Serialized RMSNorm For FPGA Baseline
+
+The first static RMSNorm and the serialized RMSNorm use the same intentionally
+rough power-of-two denominator approximation. The serialized version is the
+better FPGA baseline for now.
+
+Reason:
+
+- `rmsnorm_static` synthesized to 5548 generic cells
+- `rmsnorm_serial_static` synthesized to 2360 generic cells
+- the serialized design passed the same checked simulation cases
+- extra cycles are acceptable at this stage because the project is optimizing
+  for a minimal frozen inference datapath, not GPU-like throughput
+
+Keep reciprocal lookup or Newton refinement as later accuracy options. Make that
+decision after a block-level reference trace shows how much RMSNorm error the
+rest of the quantized block can tolerate.
+
+## 2026-07-29: RMSNorm IR Carries Backend Schedule
+
+RMSNorm generation now records an explicit schedule in `rmsnorm_ir.json`.
+
+Current schedule choices:
+
+- `serial`: serialized reduction/output, `start`/`busy`/`done` handshake,
+  implemented by `rtl/rmsnorm_serial_engine.sv`
+- `parallel_static`: parallel reduction/output, `start`/`done` handshake,
+  implemented by `rtl/rmsnorm_engine.sv`
+
+Default generated RMSNorm exports use `serial`. This keeps the generated path
+aligned with the FPGA baseline while preserving the wider engine as a comparison
+backend.
+
+## 2026-07-29: Composition Bridges Must Be Explicit
+
+The first generated composition connects RMSNorm output to qlinear input through
+an explicit signed saturating cast:
+
+```text
+RMSNorm int16 output
+    -> signed saturating int16-to-int8 bridge
+    -> qlinear int8 input
+```
+
+Reason:
+
+- hidden activation width changes are part of the quantized hardware contract
+- explicit bridge nodes can be tested against Python reference values
+- future graph/block IR can decide whether a bridge is a cast, requantizer,
+  packetizer, or chip-to-chip transfer
+
+The current tiny composition keeps this as an in-wrapper adapter. Later block IR
+should promote adapters to named graph edges when they affect partitioning or
+accuracy.
+
+## 2026-07-29: Graph IR Is The Block-Level Boundary
+
+Generated compositions now emit `graph_ir.json` as the first canonical graph IR
+skeleton.
+
+Decision:
+
+- graph inputs and outputs are named explicitly
+- operation nodes carry shape, numeric format, schedule, backend, and placement
+- adapter nodes are first-class graph nodes
+- edges carry shape, numeric format, and stream names
+- graph-level placement defaults to one logical device, `chip0`
+- node placement also uses `chip0` with `partition_kind = full_op`
+
+This is the boundary that should grow into transformer-block IR. Before adding
+a full block, extend this graph IR with block-aware placement and chip-to-chip
+edge semantics.

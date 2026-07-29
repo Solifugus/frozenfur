@@ -1,0 +1,164 @@
+RTL := rtl/qlinear_static.sv
+TB := sim/tb_qlinear_static.sv
+ENGINE_RTL := rtl/qlinear_engine.sv
+RMSNORM_RTL := rtl/rmsnorm_static.sv
+RMSNORM_ENGINE_RTL := rtl/rmsnorm_engine.sv
+RMSNORM_SERIAL_ENGINE_RTL := rtl/rmsnorm_serial_engine.sv
+RMSNORM_TB := sim/tb_rmsnorm_static.sv
+RMSNORM_SERIAL_RTL := rtl/rmsnorm_serial_static.sv
+RMSNORM_SERIAL_TB := sim/tb_rmsnorm_serial_static.sv
+BUILD := build
+GEN := generated/linear
+SMOLLM2_GEN := generated/smollm2_linear
+SMOLLM2_RMSNORM_GEN := generated/smollm2_rmsnorm
+SMOLLM2_COMPOSED_GEN := generated/smollm2_composed
+PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
+
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all clean
+
+all: sim lint synth
+
+rmsnorm-all: sim-rmsnorm lint-rmsnorm synth-rmsnorm
+
+rmsnorm-serial-all: sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial
+
+generated-all: export-sample validate-generated sim-generated lint-generated synth-generated
+
+smollm2-linear-all: export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear
+
+smollm2-rmsnorm-all: export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm
+
+smollm2-composed-all: export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+sim: $(BUILD)
+	iverilog -g2012 -Wall -o $(BUILD)/qlinear_static_sim $(TB) $(RTL)
+	vvp $(BUILD)/qlinear_static_sim
+
+lint:
+	verilator --lint-only --timing -Wall $(RTL) $(TB)
+
+synth: $(BUILD)
+	yosys -q -p "read_verilog -sv $(RTL); synth -top qlinear_static; stat" \
+		-l $(BUILD)/qlinear_static_yosys.log
+
+sim-rmsnorm: $(BUILD)
+	iverilog -g2012 -Wall -o $(BUILD)/rmsnorm_static_sim $(RMSNORM_TB) $(RMSNORM_RTL)
+	vvp $(BUILD)/rmsnorm_static_sim
+
+lint-rmsnorm:
+	verilator --lint-only --timing -Wall $(RMSNORM_RTL) $(RMSNORM_TB)
+
+synth-rmsnorm: $(BUILD)
+	yosys -q -p "read_verilog -sv $(RMSNORM_RTL); synth -top rmsnorm_static; stat" \
+		-l $(BUILD)/rmsnorm_static_yosys.log
+
+sim-rmsnorm-serial: $(BUILD)
+	iverilog -g2012 -Wall -o $(BUILD)/rmsnorm_serial_static_sim $(RMSNORM_SERIAL_TB) $(RMSNORM_SERIAL_RTL)
+	vvp $(BUILD)/rmsnorm_serial_static_sim
+
+lint-rmsnorm-serial:
+	verilator --lint-only --timing -Wall $(RMSNORM_SERIAL_RTL) $(RMSNORM_SERIAL_TB)
+
+synth-rmsnorm-serial: $(BUILD)
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_RTL); synth -top rmsnorm_serial_static; stat" \
+		-l $(BUILD)/rmsnorm_serial_static_yosys.log
+
+export-sample:
+	$(PYTHON) scripts/export_linear.py --source sample --out-dir $(GEN)
+
+validate-generated: export-sample
+	$(PYTHON) scripts/validate_linear_ir.py $(GEN)
+
+sim-generated: $(BUILD) export-sample
+	iverilog -g2012 -Wall -o $(BUILD)/qlinear_generated_sim \
+		$(GEN)/tb_qlinear_generated.sv $(GEN)/qlinear_generated.sv $(ENGINE_RTL)
+	vvp $(BUILD)/qlinear_generated_sim
+
+lint-generated: export-sample
+	verilator --lint-only --timing -Wall \
+		$(ENGINE_RTL) $(GEN)/qlinear_generated.sv $(GEN)/tb_qlinear_generated.sv
+
+synth-generated: $(BUILD) export-sample
+	yosys -q -p "read_verilog -sv $(ENGINE_RTL) $(GEN)/qlinear_generated.sv; synth -top qlinear_generated; stat" \
+		-l $(BUILD)/qlinear_generated_yosys.log
+
+export-smollm2-linear:
+	$(PYTHON) scripts/export_linear.py \
+		--source hf \
+		--model-dir models/SmolLM2-135M \
+		--tensor model.layers.0.mlp.down_proj.weight \
+		--row-limit 3 \
+		--col-limit 4 \
+		--out-dir $(SMOLLM2_GEN)
+
+validate-smollm2-linear: export-smollm2-linear
+	$(PYTHON) scripts/validate_linear_ir.py $(SMOLLM2_GEN)
+
+sim-smollm2-linear: $(BUILD) export-smollm2-linear
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_linear_sim \
+		$(SMOLLM2_GEN)/tb_qlinear_generated.sv $(SMOLLM2_GEN)/qlinear_generated.sv $(ENGINE_RTL)
+	vvp $(BUILD)/smollm2_linear_sim
+
+lint-smollm2-linear: export-smollm2-linear
+	verilator --lint-only --timing -Wall \
+		$(ENGINE_RTL) $(SMOLLM2_GEN)/qlinear_generated.sv $(SMOLLM2_GEN)/tb_qlinear_generated.sv
+
+synth-smollm2-linear: $(BUILD) export-smollm2-linear
+	yosys -q -p "read_verilog -sv $(ENGINE_RTL) $(SMOLLM2_GEN)/qlinear_generated.sv; synth -top qlinear_generated; stat" \
+		-l $(BUILD)/smollm2_linear_yosys.log
+
+export-smollm2-rmsnorm:
+	$(PYTHON) scripts/export_rmsnorm.py \
+		--model-dir models/SmolLM2-135M \
+		--tensor model.layers.0.input_layernorm.weight \
+		--dim 4 \
+		--out-dir $(SMOLLM2_RMSNORM_GEN)
+
+validate-smollm2-rmsnorm: export-smollm2-rmsnorm
+	$(PYTHON) scripts/validate_rmsnorm_ir.py $(SMOLLM2_RMSNORM_GEN)
+
+sim-smollm2-rmsnorm: $(BUILD) export-smollm2-rmsnorm
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_rmsnorm_sim \
+		$(SMOLLM2_RMSNORM_GEN)/tb_rmsnorm_generated.sv $(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(RMSNORM_ENGINE_RTL) $(RMSNORM_SERIAL_ENGINE_RTL)
+	vvp $(BUILD)/smollm2_rmsnorm_sim
+
+lint-smollm2-rmsnorm: export-smollm2-rmsnorm
+	verilator --lint-only --timing -Wall --top-module tb_rmsnorm_generated \
+		$(RMSNORM_ENGINE_RTL) $(RMSNORM_SERIAL_ENGINE_RTL) $(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(SMOLLM2_RMSNORM_GEN)/tb_rmsnorm_generated.sv
+
+synth-smollm2-rmsnorm: $(BUILD) export-smollm2-rmsnorm
+	yosys -q -p "read_verilog -sv $(RMSNORM_ENGINE_RTL) $(RMSNORM_SERIAL_ENGINE_RTL) $(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv; synth -noabc -top rmsnorm_generated; stat" \
+		-l $(BUILD)/smollm2_rmsnorm_yosys.log
+
+export-smollm2-composed: export-smollm2-rmsnorm export-smollm2-linear
+	$(PYTHON) scripts/export_composed.py \
+		--rmsnorm-dir $(SMOLLM2_RMSNORM_GEN) \
+		--linear-dir $(SMOLLM2_GEN) \
+		--out-dir $(SMOLLM2_COMPOSED_GEN)
+
+validate-smollm2-composed: export-smollm2-composed
+	$(PYTHON) scripts/validate_composed_ir.py $(SMOLLM2_COMPOSED_GEN)
+	$(PYTHON) scripts/validate_graph_ir.py $(SMOLLM2_COMPOSED_GEN)
+
+sim-smollm2-composed: $(BUILD) export-smollm2-composed
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_composed_sim \
+		$(SMOLLM2_COMPOSED_GEN)/tb_composed_generated.sv $(SMOLLM2_COMPOSED_GEN)/composed_generated.sv \
+		$(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(SMOLLM2_GEN)/qlinear_generated.sv \
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(RMSNORM_ENGINE_RTL) $(ENGINE_RTL)
+	vvp $(BUILD)/smollm2_composed_sim
+
+lint-smollm2-composed: export-smollm2-composed
+	verilator --lint-only --timing -Wall --top-module tb_composed_generated \
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(RMSNORM_ENGINE_RTL) $(ENGINE_RTL) \
+		$(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(SMOLLM2_GEN)/qlinear_generated.sv \
+		$(SMOLLM2_COMPOSED_GEN)/composed_generated.sv $(SMOLLM2_COMPOSED_GEN)/tb_composed_generated.sv
+
+synth-smollm2-composed: $(BUILD) export-smollm2-composed
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(RMSNORM_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_RMSNORM_GEN)/rmsnorm_generated.sv $(SMOLLM2_GEN)/qlinear_generated.sv $(SMOLLM2_COMPOSED_GEN)/composed_generated.sv; synth -noabc -top composed_generated; stat" \
+		-l $(BUILD)/smollm2_composed_yosys.log
+
+clean:
+	rm -rf $(BUILD)

@@ -1,0 +1,6 @@
+/.venv-export/
+/.hf-cache/
+/build/
+/generated/
+/models/
+/oss-cad-suite/
