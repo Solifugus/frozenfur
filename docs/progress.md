@@ -18,7 +18,8 @@ composition, including block partition metadata and local edge transport fields.
 A two-block graph partition example is also generated and validated, with a
 packetized hidden-state edge from `chip0` to `chip1`. A plan-only SmolLM2
 transformer-block graph is generated and validated before any full-block RTL is
-generated.
+generated. A Python reference trace for that planned block is now generated from
+real SmolLM2 layer-0 tensors and validated against the plan checkpoint list.
 
 Current runnable checks:
 
@@ -35,12 +36,13 @@ make smollm2-rmsnorm-all
 make smollm2-composed-all
 make smollm2-partition-all
 make smollm2-block-plan-all
+make smollm2-block-trace-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all'
 ```
 
 Result:
@@ -61,6 +63,7 @@ Result:
   and `synth -noabc`.
 - Generated two-block graph partition example passed graph IR validation.
 - Plan-only SmolLM2 transformer-block graph passed validation.
+- SmolLM2 transformer-block Python reference trace passed validation.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -155,6 +158,17 @@ Result:
 - `scripts/validate_block_plan.py`
   Validates SmolLM2 dimensions, planned transformer-block nodes, edge
   transports, and layer-block placement.
+
+- `scripts/export_block_trace.py`
+  Exports a Python reference trace for the planned SmolLM2 layer-0 transformer
+  block. It loads real safetensors weights directly, runs the planned
+  single-token node sequence, and writes q8 checkpoint vectors plus float
+  summaries.
+
+- `scripts/validate_block_trace.py`
+  Validates the block trace against `block_graph_plan.json`, including
+  checkpoint names, dimensions, q8 vector lengths, q8 ranges, and the tolerance
+  contract.
 
 - `scripts/download_model.py`
   Downloads the minimal SmolLM2 safetensors/config files into the workspace.
@@ -317,23 +331,37 @@ packet format: hidden_state_packet, signed int8, dim 576
 validation: scripts/validate_block_plan.py
 ```
 
+Generated SmolLM2 transformer-block reference trace:
+
+```text
+path: generated/smollm2_block_trace/block_trace.json
+source tensors: SmolLM2 layer 0 safetensors
+sequence length: 1
+token position: 0
+checkpoints: 13
+checkpoint format: per-vector signed q8 plus float32 summaries
+tolerance: activation q8 abs <= 2, final q8 abs <= 4
+validation: scripts/validate_block_trace.py
+hidden_out scale: 0.074909706
+```
+
 ## Next Action
 
-Build the Python reference trace exporter for the planned transformer block
-before generating full block RTL.
+Start generating RTL for the first plan-driven transformer-block slice before
+attempting the whole block.
 
 Target output:
 
 ```text
-transformer-block reference trace
-    -> load one SmolLM2 block tensors from safetensors
-    -> run the planned node sequence in Python
-    -> emit checkpoint vectors named by block_graph_plan.json
-    -> define quantization tolerances before RTL generation
+first transformer-block RTL slice
+    -> consume block_graph_plan.json and block_trace.json
+    -> implement attn_norm -> q_proj as a plan-named subgraph
+    -> check generated RTL output against the q_proj q8 checkpoint
+    -> keep the chip/block placement metadata in the generated artifacts
 ```
 
-Do not generate full transformer block RTL until a Python trace exists for the
-planned checkpoints.
+Do not generate the full transformer block in one jump. Use the reference trace
+to add one scheduled subgraph at a time.
 
 Multi-chip note:
 
@@ -344,8 +372,9 @@ placement.partition_kind = full_op
 placement.shard.count = 1
 ```
 
-When the project reaches block-level IR, revisit this and choose real
-layer-block placement fields before generating a full transformer block.
+The block-level plan has now introduced real layer-block placement fields. Keep
+that metadata in generated RTL-slice artifacts so the one-chip and multi-chip
+paths remain the same shape.
 
 ## Resume Procedure
 
@@ -356,7 +385,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all'
    ```
 
 4. Continue from the "Next Action" section above.

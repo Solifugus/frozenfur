@@ -14,9 +14,10 @@ SMOLLM2_RMSNORM_GEN := generated/smollm2_rmsnorm
 SMOLLM2_COMPOSED_GEN := generated/smollm2_composed
 SMOLLM2_PARTITION_GEN := generated/smollm2_partitioned_graph
 SMOLLM2_BLOCK_PLAN_GEN := generated/smollm2_block_plan
+SMOLLM2_BLOCK_TRACE_GEN := generated/smollm2_block_trace
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
-.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all clean
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all clean
 
 all: sim lint synth
 
@@ -35,6 +36,8 @@ smollm2-composed-all: export-smollm2-composed validate-smollm2-composed sim-smol
 smollm2-partition-all: export-smollm2-partition validate-smollm2-partition
 
 smollm2-block-plan-all: export-smollm2-block-plan validate-smollm2-block-plan
+
+smollm2-block-trace-all: export-smollm2-block-plan export-smollm2-block-trace validate-smollm2-block-trace
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -181,6 +184,17 @@ export-smollm2-block-plan:
 
 validate-smollm2-block-plan: export-smollm2-block-plan
 	$(PYTHON) scripts/validate_block_plan.py $(SMOLLM2_BLOCK_PLAN_GEN)
+
+export-smollm2-block-trace: export-smollm2-block-plan
+	$(PYTHON) scripts/export_block_trace.py \
+		--model-dir models/SmolLM2-135M \
+		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_TRACE_GEN)
+
+validate-smollm2-block-trace: export-smollm2-block-trace
+	$(PYTHON) scripts/validate_block_trace.py \
+		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN)
 
 clean:
 	rm -rf $(BUILD)

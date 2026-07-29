@@ -256,7 +256,7 @@ Current result:
 
 ### M3.5: Multi-Chip Partitioning Checkpoint
 
-Status: in progress.
+Status: complete.
 
 Basic per-op `device_topology` and `placement` fields already exist in generated
 linear and RMSNorm IRs. Before generating a full transformer block, make these
@@ -278,10 +278,10 @@ Current result:
 - generated a two-block graph example with `chip0` and `chip1`
 - validated a `hidden_state_packet` edge crossing devices
 
-Remaining before M4:
-
-- export a Python reference trace for the planned block checkpoints
-- define quantization tolerance before generating full block RTL
+Current status: the plan now includes block-aware placement, packetizable
+hidden-state handoff edges, and a matching Python reference trace. Future work
+should refine partitioning policy as the generated block grows, but the first
+multi-chip design hook is in place.
 
 ### M3.6: Transformer Block Graph Plan
 
@@ -302,6 +302,26 @@ Current result:
 - residual handoff edges are `hidden_state_packet`, signed int8, dim 576
 - no full block RTL is generated yet
 
+### M3.7: Transformer Block Reference Trace
+
+Status: complete.
+
+Generate a Python reference trace for the planned SmolLM2 block before
+generating full block RTL.
+
+Current result:
+
+- implemented `scripts/export_block_trace.py`
+- implemented `scripts/validate_block_trace.py`
+- added `make smollm2-block-trace-all`
+- trace loads real layer-0 tensors directly from safetensors
+- trace runs a deterministic single-token block pass at token position 0
+- trace emits the 13 checkpoints named by `block_graph_plan.json`
+- each checkpoint records a signed q8 vector, scale, checksum fields, and
+  float32 diagnostic summaries
+- tolerance contract starts at q8 abs <= 2 for intermediate activations and q8
+  abs <= 4 for the final hidden-state checkpoint
+
 ### M4: One Real Transformer Block
 
 Status: pending.
@@ -309,6 +329,10 @@ Status: pending.
 Generate and simulate the operations for one SmolLM2 block against a Python
 reference trace. The expected output is a hidden-state vector matching the
 reference within the chosen quantization tolerance.
+
+First implementation slice: generate `attn_norm -> q_proj` from the block plan
+and check the generated RTL output against the `q_proj` checkpoint in
+`block_trace.json`.
 
 ### M5: Tiny End-to-End Transformer
 

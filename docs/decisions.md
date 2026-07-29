@@ -282,3 +282,19 @@ Decision:
 
 This keeps the flow compiler-oriented: model config -> graph plan -> reference
 trace -> generated RTL.
+
+## 2026-07-29: Trace The Planned Block Before RTL
+
+The first SmolLM2 transformer-block implementation should be driven by a Python
+reference trace, not by direct RTL generation from the plan alone.
+
+Decision:
+
+- `block_graph_plan.json` names the required checkpoints and partition metadata
+- `block_trace.json` provides q8 checkpoint vectors for those names
+- float32 values in the trace are diagnostic, while q8 values are the RTL
+  comparison contract
+- initial tolerance is q8 absolute error <= 2 for intermediate activations and
+  <= 4 for `hidden_out`
+- first RTL generation should cover a small subgraph, starting with
+  `attn_norm -> q_proj`, before expanding to the full block

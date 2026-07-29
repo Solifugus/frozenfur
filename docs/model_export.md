@@ -115,6 +115,18 @@ This emits `generated/smollm2_block_plan/block_graph_plan.json`. It validates
 the block node list, SmolLM2 dimensions, attention/MLP layer-block placement,
 and packetized residual handoff edges. It does not generate full block RTL.
 
+Run the SmolLM2 transformer-block Python reference trace:
+
+```bash
+make smollm2-block-trace-all
+```
+
+This emits `generated/smollm2_block_trace/block_trace.json`. The trace loads
+real SmolLM2 layer-0 tensors from safetensors, runs the planned single-token
+node sequence, and records the q8 checkpoint vectors named by
+`block_graph_plan.json`. It is the reference contract for the next generated RTL
+slice.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash
