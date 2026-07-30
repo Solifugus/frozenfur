@@ -25,7 +25,9 @@ implemented as a 4-input x 3-output dimension-sliced smoke test and passes
 validation, simulation, lint, and synthesis. A full-input single-row
 `attn_norm -> q_proj` generated path now runs all 576 hidden elements through
 the same engines and passes simulation, lint, and synthesis, exposing the next
-quantization-calibration issue against the Python trace.
+quantization-calibration issue against the Python trace. A q_proj calibration
+report now evaluates simple activation/weight/shift candidates against the trace
+checkpoint across 64 rows.
 
 Current runnable checks:
 
@@ -45,12 +47,13 @@ make smollm2-block-plan-all
 make smollm2-block-trace-all
 make smollm2-block-slice-all
 make smollm2-block-full-row-all
+make smollm2-block-calibration-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all'
 ```
 
 Result:
@@ -79,6 +82,10 @@ Result:
 - Full-row hardware-style output is `[-20]`; Python trace q8 checkpoint row 0
   is `[-58]`, so the current integer approximation is outside the q8 tolerance
   and needs calibration before expanding rows.
+- q_proj calibration report passed validation. Best simple candidate over 64
+  rows is raw RMSNorm saturating cast, selected-row symmetric weights, and
+  qlinear shift `8`, with mean absolute q8 error `4.562`, max error `14`, and
+  only `22/64` rows within q8 abs tolerance `2`.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -195,6 +202,13 @@ Result:
 - `scripts/validate_block_slice.py`
   Validates the generated block-slice artifact/IR, including node identity,
   placement, dimensions, integer ranges, backend filenames, and trace context.
+
+- `scripts/export_block_calibration.py`
+  Exports a q_proj calibration report comparing simple activation bridge,
+  weight scaling, and output shift candidates against `block_trace.json`.
+
+- `scripts/validate_block_calibration.py`
+  Validates the calibration report and selected best candidate ordering.
 
 - `scripts/download_model.py`
   Downloads the minimal SmolLM2 safetensors/config files into the workspace.
@@ -412,6 +426,25 @@ This proves the scheduler/address path can handle a complete 576-input row. It
 also shows the current RMSNorm approximation, activation bridge, qlinear weight
 scale, and shift are not yet calibrated to the float-trace q8 checkpoint.
 
+Generated q_proj calibration report:
+
+```text
+path: generated/smollm2_block_calibration/block_calibration.json
+rows compared: 64
+candidate grid: 2 activation modes x 2 weight modes x 16 shifts
+best activation mode: raw_rms_saturating_cast
+best weight mode: selected_rows_symmetric
+best shift: 8
+mean abs q8 error: 4.5625
+max abs q8 error: 14
+within tolerance: 22/64
+validation: scripts/validate_block_calibration.py
+```
+
+Simple shift tuning improves the full-row mismatch, but it is not enough to meet
+the trace tolerance. The next step must change the quantization contract, not
+just choose a different fixed shift.
+
 ## Next Action
 
 Calibrate the block-slice quantization so the full-row q_proj output can be
@@ -424,7 +457,7 @@ q_proj quantization calibration
     -> consume block_graph_plan.json and block_trace.json
     -> use trace scales for attn_norm and q_proj checkpoint comparison
     -> decide whether the RMSNorm bridge is raw saturating cast or requantizer
-    -> choose qlinear shift/scale from the trace contract, not only input_dim
+    -> add a scale-aware requantizer candidate, not only an arithmetic shift
     -> bring 576-input row 0 within q8 tolerance before expanding output rows
 ```
 
@@ -453,7 +486,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all'
    ```
 
 4. Continue from the "Next Action" section above.

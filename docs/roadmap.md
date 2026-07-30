@@ -345,10 +345,14 @@ Current result:
   `synth -noabc`
 - full-input row exposes the current quantization mismatch: hardware-style q8
   output `[-20]` versus trace q8 `[-58]`
+- added `scripts/export_block_calibration.py`
+- added `make smollm2-block-calibration-all`
+- calibration over 64 q_proj rows found best simple candidate at shift `8`,
+  mean abs q8 error `4.562`, max error `14`, and `22/64` rows within tolerance
 
 This is not yet a full `q_proj` checkpoint match. Next, calibrate RMSNorm
-requantization and qlinear output scaling so a complete 576-input q_proj row can
-fall within the checkpoint tolerance in `block_trace.json`.
+requantization and qlinear output scaling with a scale-aware requantizer. Simple
+shift tuning alone is not enough to match `block_trace.json`.
 
 ### M5: Tiny End-to-End Transformer
 

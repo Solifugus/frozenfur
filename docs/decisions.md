@@ -330,3 +330,19 @@ Decision:
 - next decide the activation-scale contract between RMSNorm and qlinear
 - qlinear output shift/scale should be derived from the trace/IR quantization
   contract, not only from `ceil(log2(in_dim))`
+
+## 2026-07-29: Simple q_proj Shift Calibration Is Insufficient
+
+The first calibration report compares simple activation modes, weight-scale
+modes, and arithmetic shifts for q_proj against the Python trace q8 checkpoint.
+
+Decision:
+
+- keep the report as a generated artifact and validation target
+- best simple 64-row candidate is raw RMSNorm saturating cast, selected-row
+  symmetric q_proj weights, and shift `8`
+- that candidate has mean abs q8 error `4.562`, max error `14`, and only
+  `22/64` rows within q8 abs tolerance `2`
+- do not expand output rows as if the block is calibrated
+- next introduce scale-aware requantization for the RMSNorm-to-qlinear bridge
+  and/or qlinear output rather than trying more fixed shifts

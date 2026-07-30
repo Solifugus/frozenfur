@@ -17,9 +17,10 @@ SMOLLM2_BLOCK_PLAN_GEN := generated/smollm2_block_plan
 SMOLLM2_BLOCK_TRACE_GEN := generated/smollm2_block_trace
 SMOLLM2_BLOCK_SLICE_GEN := generated/smollm2_block_slice
 SMOLLM2_BLOCK_FULL_ROW_GEN := generated/smollm2_block_full_row
+SMOLLM2_BLOCK_CALIBRATION_GEN := generated/smollm2_block_calibration
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
-.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all clean
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all clean
 
 all: sim lint synth
 
@@ -44,6 +45,8 @@ smollm2-block-trace-all: export-smollm2-block-plan export-smollm2-block-trace va
 smollm2-block-slice-all: export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice
 
 smollm2-block-full-row-all: export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row
+
+smollm2-block-calibration-all: export-smollm2-block-calibration validate-smollm2-block-calibration
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -253,6 +256,15 @@ lint-smollm2-block-full-row: export-smollm2-block-full-row
 synth-smollm2-block-full-row: $(BUILD) export-smollm2-block-full-row
 	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_BLOCK_FULL_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
 		-l $(BUILD)/smollm2_block_full_row_yosys.log
+
+export-smollm2-block-calibration: export-smollm2-block-trace
+	$(PYTHON) scripts/export_block_calibration.py \
+		--model-dir models/SmolLM2-135M \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_CALIBRATION_GEN)
+
+validate-smollm2-block-calibration: export-smollm2-block-calibration
+	$(PYTHON) scripts/validate_block_calibration.py $(SMOLLM2_BLOCK_CALIBRATION_GEN)
 
 clean:
 	rm -rf $(BUILD)
