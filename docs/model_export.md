@@ -179,8 +179,11 @@ and the calibrated-row aggregate validates that Yosys preserves the q_proj ROM
 as a `$mem_v2` cell under `memory -nomap`, but generic Yosys synthesis still
 does not complete in a practical time. The same aggregate also runs an ECP5
 mapping check through `coarse:map_ffram` and validates one `DP16KD` block RAM.
-The 4-row calibrated target emits hardware-style expected output
-`[-59, -76, -50, -27]` and validates two ECP5 `DP16KD` block RAMs.
+The parameterized calibrated target defaults to 64 q_proj rows; its first eight
+hardware-style expected outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`,
+and it validates sixteen ECP5 `DP16KD` block RAMs. Smaller smoke runs can set
+`SMOLLM2_BLOCK_CALIBRATED_ROWS`, `SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN`, and
+`SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD`.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

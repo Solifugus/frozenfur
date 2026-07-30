@@ -20,10 +20,14 @@ SMOLLM2_BLOCK_SLICE_GEN := generated/smollm2_block_slice
 SMOLLM2_BLOCK_FULL_ROW_GEN := generated/smollm2_block_full_row
 SMOLLM2_BLOCK_CALIBRATED_ROW_GEN := generated/smollm2_block_calibrated_row
 SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN := generated/smollm2_block_calibrated_rows4
+SMOLLM2_BLOCK_CALIBRATED_ROWS ?= 64
+SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN ?= generated/smollm2_block_calibrated_rows$(SMOLLM2_BLOCK_CALIBRATED_ROWS)
+SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD ?= smollm2_block_calibrated_rows$(SMOLLM2_BLOCK_CALIBRATED_ROWS)
+SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN ?= 16
 SMOLLM2_BLOCK_CALIBRATION_GEN := generated/smollm2_block_calibration
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
-.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all clean
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory smollm2-block-calibrated-rows-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all clean
 
 all: sim lint synth
 
@@ -49,9 +53,13 @@ smollm2-block-slice-all: export-smollm2-block-slice validate-smollm2-block-slice
 
 smollm2-block-full-row-all: export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row
 
-smollm2-block-calibrated-row-all: export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory
+smollm2-block-calibrated-row-all:
+	$(MAKE) smollm2-block-calibrated-rows-all SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-smollm2-block-calibrated-rows4-all: export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory
+smollm2-block-calibrated-rows4-all:
+	$(MAKE) smollm2-block-calibrated-rows-all SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+smollm2-block-calibrated-rows-all: export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory
 
 smollm2-block-calibration-all: export-smollm2-block-calibration validate-smollm2-block-calibration
 
@@ -264,14 +272,14 @@ synth-smollm2-block-full-row: $(BUILD) export-smollm2-block-full-row
 	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_BLOCK_FULL_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
 		-l $(BUILD)/smollm2_block_full_row_yosys.log
 
-export-smollm2-block-calibrated-row: export-smollm2-block-trace
+export-smollm2-block-calibrated-rows: export-smollm2-block-trace
 	$(PYTHON) scripts/export_block_slice.py \
 		--model-dir models/SmolLM2-135M \
 		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
 		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
-		--out-dir $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN) \
 		--in-dim 576 \
-		--out-dim 1 \
+		--out-dim $(SMOLLM2_BLOCK_CALIBRATED_ROWS) \
 		--weight-scale-rows 64 \
 		--bridge-multiplier 1017 \
 		--bridge-shift 9 \
@@ -279,84 +287,75 @@ export-smollm2-block-calibrated-row: export-smollm2-block-trace
 		--qlinear-shift 15 \
 		--weight-storage readmemh_sync
 
-validate-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
-	$(PYTHON) scripts/validate_block_slice.py $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)
+validate-smollm2-block-calibrated-rows: export-smollm2-block-calibrated-rows
+	$(PYTHON) scripts/validate_block_slice.py $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)
 
-sim-smollm2-block-calibrated-row: $(BUILD) export-smollm2-block-calibrated-row
-	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_calibrated_row_sim \
-		$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/tb_block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv \
+sim-smollm2-block-calibrated-rows: $(BUILD) export-smollm2-block-calibrated-rows
+	iverilog -g2012 -Wall -o $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_sim \
+		$(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/tb_block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/block_slice_generated.sv \
 		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL)
-	vvp $(BUILD)/smollm2_block_calibrated_row_sim
+	vvp $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_sim
 
-lint-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
+lint-smollm2-block-calibrated-rows: export-smollm2-block-calibrated-rows
 	verilator --lint-only --timing -Wall --top-module tb_block_slice_generated \
 		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) \
-		$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/tb_block_slice_generated.sv
+		$(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/tb_block_slice_generated.sv
 
-check-smollm2-block-calibrated-row-memory: $(BUILD) export-smollm2-block-calibrated-row
-	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv; hierarchy -top block_slice_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/smollm2_block_calibrated_row_memory_nomap_stat.json stat -json" \
-		-l $(BUILD)/smollm2_block_calibrated_row_memory_nomap.log
-	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_calibrated_row_memory_nomap_stat.json \
+check-smollm2-block-calibrated-rows-memory: $(BUILD) export-smollm2-block-calibrated-rows
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/block_slice_generated.sv; hierarchy -top block_slice_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_memory_nomap_stat.json stat -json" \
+		-l $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_memory_nomap.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_memory_nomap_stat.json \
 		--top block_slice_generated \
 		--cell-type '$$mem_v2' \
 		--min-count 1
 
-check-smollm2-block-calibrated-row-ecp5-memory: $(BUILD) export-smollm2-block-calibrated-row
-	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv; synth_ecp5 -top block_slice_generated -run coarse:map_ffram; tee -q -o $(BUILD)/smollm2_block_calibrated_row_ecp5_memory_stat.json stat -json" \
-		-l $(BUILD)/smollm2_block_calibrated_row_ecp5_memory.log
-	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_calibrated_row_ecp5_memory_stat.json \
+check-smollm2-block-calibrated-rows-ecp5-memory: $(BUILD) export-smollm2-block-calibrated-rows
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN)/block_slice_generated.sv; synth_ecp5 -top block_slice_generated -run coarse:map_ffram; tee -q -o $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/$(SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD)_ecp5_memory_stat.json \
 		--top block_slice_generated \
 		--cell-type DP16KD \
-		--min-count 1
+		--min-count $(SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN)
 
 synth-smollm2-block-calibrated-row: $(BUILD) export-smollm2-block-calibrated-row
 	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
 		-l $(BUILD)/smollm2_block_calibrated_row_yosys.log
 
-export-smollm2-block-calibrated-rows4: export-smollm2-block-trace
-	$(PYTHON) scripts/export_block_slice.py \
-		--model-dir models/SmolLM2-135M \
-		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
-		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
-		--out-dir $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) \
-		--in-dim 576 \
-		--out-dim 4 \
-		--weight-scale-rows 64 \
-		--bridge-multiplier 1017 \
-		--bridge-shift 9 \
-		--qlinear-requant-multiplier 77 \
-		--qlinear-shift 15 \
-		--weight-storage readmemh_sync
+export-smollm2-block-calibrated-row:
+	$(MAKE) export-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-validate-smollm2-block-calibrated-rows4: export-smollm2-block-calibrated-rows4
-	$(PYTHON) scripts/validate_block_slice.py $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)
+validate-smollm2-block-calibrated-row:
+	$(MAKE) validate-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-sim-smollm2-block-calibrated-rows4: $(BUILD) export-smollm2-block-calibrated-rows4
-	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_calibrated_rows4_sim \
-		$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/tb_block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/block_slice_generated.sv \
-		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL)
-	vvp $(BUILD)/smollm2_block_calibrated_rows4_sim
+sim-smollm2-block-calibrated-row:
+	$(MAKE) sim-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-lint-smollm2-block-calibrated-rows4: export-smollm2-block-calibrated-rows4
-	verilator --lint-only --timing -Wall --top-module tb_block_slice_generated \
-		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) \
-		$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/tb_block_slice_generated.sv
+lint-smollm2-block-calibrated-row:
+	$(MAKE) lint-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-check-smollm2-block-calibrated-rows4-memory: $(BUILD) export-smollm2-block-calibrated-rows4
-	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/block_slice_generated.sv; hierarchy -top block_slice_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/smollm2_block_calibrated_rows4_memory_nomap_stat.json stat -json" \
-		-l $(BUILD)/smollm2_block_calibrated_rows4_memory_nomap.log
-	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_calibrated_rows4_memory_nomap_stat.json \
-		--top block_slice_generated \
-		--cell-type '$$mem_v2' \
-		--min-count 1
+check-smollm2-block-calibrated-row-memory:
+	$(MAKE) check-smollm2-block-calibrated-rows-memory SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
 
-check-smollm2-block-calibrated-rows4-ecp5-memory: $(BUILD) export-smollm2-block-calibrated-rows4
-	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN)/block_slice_generated.sv; synth_ecp5 -top block_slice_generated -run coarse:map_ffram; tee -q -o $(BUILD)/smollm2_block_calibrated_rows4_ecp5_memory_stat.json stat -json" \
-		-l $(BUILD)/smollm2_block_calibrated_rows4_ecp5_memory.log
-	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_calibrated_rows4_ecp5_memory_stat.json \
-		--top block_slice_generated \
-		--cell-type DP16KD \
-		--min-count 2
+check-smollm2-block-calibrated-row-ecp5-memory:
+	$(MAKE) check-smollm2-block-calibrated-rows-ecp5-memory SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
+
+export-smollm2-block-calibrated-rows4:
+	$(MAKE) export-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+validate-smollm2-block-calibrated-rows4:
+	$(MAKE) validate-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+sim-smollm2-block-calibrated-rows4:
+	$(MAKE) sim-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+lint-smollm2-block-calibrated-rows4:
+	$(MAKE) lint-smollm2-block-calibrated-rows SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+check-smollm2-block-calibrated-rows4-memory:
+	$(MAKE) check-smollm2-block-calibrated-rows-memory SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
+
+check-smollm2-block-calibrated-rows4-ecp5-memory:
+	$(MAKE) check-smollm2-block-calibrated-rows-ecp5-memory SMOLLM2_BLOCK_CALIBRATED_ROWS=4 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_rows4 SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=2
 
 export-smollm2-block-calibration: export-smollm2-block-trace
 	$(PYTHON) scripts/export_block_calibration.py \

@@ -195,6 +195,8 @@ reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell
 under `memory -nomap` and maps it to one ECP5 `DP16KD` block RAM through
 `coarse:map_ffram`, but it still does not make generic calibrated-row synthesis
-practical. The calibrated 4-row target now emits `[-59, -76, -50, -27]` and
-maps q_proj weights to two ECP5 `DP16KD` block RAMs. The next generated backend
-should expand calibrated output rows while keeping those memory checks stable.
+practical. The calibrated q_proj target is now row-parameterized and defaults to
+64 rows; its first eight outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`,
+and it maps q_proj weights to sixteen ECP5 `DP16KD` block RAMs. The next
+generated backend should apply the same calibrated projection flow to the next
+attention projection while keeping those memory checks stable.

@@ -372,8 +372,10 @@ Decision:
   that validates the q_proj ROM maps to one `DP16KD` block RAM
 - fixed-point exporter references must use RTL-style arithmetic right shifts,
   not host floating-point rounding
-- calibrated output expansion now has a 4-row target that maps q_proj weights
-  to two ECP5 `DP16KD` block RAMs
+- calibrated output expansion is parameterized by
+  `SMOLLM2_BLOCK_CALIBRATED_ROWS`, with the default 64-row q_proj target mapping
+  to sixteen ECP5 `DP16KD` block RAMs
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is calibrated row expansion while keeping ROM preservation
-  and ECP5 memory mapping stable
+- next backend issue is applying the calibrated projection flow to the next
+  attention projection while keeping ROM preservation and ECP5 memory mapping
+  stable

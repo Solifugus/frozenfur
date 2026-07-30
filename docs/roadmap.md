@@ -367,13 +367,17 @@ Current result:
   maps to one `DP16KD` block RAM
 - fixed-point exporter references now use the same arithmetic-right-shift
   semantics as RTL
-- calibrated 576-input x 4-output row group simulates to
-  `[-59, -76, -50, -27]` and maps q_proj weights to two ECP5 `DP16KD` block RAMs
+- calibrated q_proj row generation is now parameterized by
+  `SMOLLM2_BLOCK_CALIBRATED_ROWS`
+- calibrated 576-input x 64-output row group simulates successfully; the first
+  8 outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`
+- calibrated 64-row q_proj weights map to sixteen ECP5 `DP16KD` block RAMs
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, expand from 4 calibrated output rows toward 64 while keeping the
-memory-preservation and ECP5 `DP16KD` mapping checks in the aggregate.
+Next, add the next calibrated attention projection slice while keeping the
+row-parameterized memory-preservation and ECP5 `DP16KD` mapping checks in the
+aggregate.
 
 ### M5: Tiny End-to-End Transformer
 
