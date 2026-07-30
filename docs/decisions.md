@@ -314,3 +314,19 @@ Decision:
 - do not claim this as a full `q_proj` checkpoint match
 - next step is a full-row q_proj path, which requires widening the qlinear
   row/column address interface beyond the current 8-bit fields
+
+## 2026-07-29: Full-Row q_proj Exposes Calibration Work
+
+The qlinear engine now has parameterized row/column address widths, and the
+first 576-input x 1-output `attn_norm -> q_proj` generated path passes HDL
+checks.
+
+Decision:
+
+- keep the full-row target even though it does not match the trace q8 checkpoint
+  yet
+- treat the current result, hardware-style `[-20]` versus trace q8 `[-58]`, as
+  a calibration signal rather than a failed infrastructure milestone
+- next decide the activation-scale contract between RMSNorm and qlinear
+- qlinear output shift/scale should be derived from the trace/IR quantization
+  contract, not only from `ceil(log2(in_dim))`

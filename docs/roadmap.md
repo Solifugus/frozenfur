@@ -339,10 +339,16 @@ Current result:
 - slice uses 4 hidden inputs and 3 q_proj output rows from real SmolLM2 tensors
 - artifact keeps `block0_attention` on `chip0` placement metadata
 - passed validation, simulation, Verilator lint, and `synth -noabc`
+- parameterized qlinear row/column address widths beyond 8-bit addresses
+- generated a full-input 576 x 1 `attn_norm -> q_proj` row
+- full-input row passed validation, simulation, Verilator lint, and
+  `synth -noabc`
+- full-input row exposes the current quantization mismatch: hardware-style q8
+  output `[-20]` versus trace q8 `[-58]`
 
-This is not yet a full `q_proj` checkpoint match. Next, widen the projection
-path so at least one complete 576-input q_proj row can be compared against the
-corresponding q8 checkpoint in `block_trace.json`.
+This is not yet a full `q_proj` checkpoint match. Next, calibrate RMSNorm
+requantization and qlinear output scaling so a complete 576-input q_proj row can
+fall within the checkpoint tolerance in `block_trace.json`.
 
 ### M5: Tiny End-to-End Transformer
 

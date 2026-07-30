@@ -140,6 +140,17 @@ for 4 inputs x 3 outputs, using real layer-0 weights and block placement
 metadata. It is a generated RTL smoke test, not a full 576-wide q_proj
 checkpoint match yet.
 
+Run the first full-input q_proj row:
+
+```bash
+make smollm2-block-full-row-all
+```
+
+This emits `generated/smollm2_block_full_row/block_slice_ir.json` and generated
+RTL/testbench files for 576 inputs x 1 q_proj output row. It passes the HDL
+checks, but the current hardware-style q8 output is `[-20]` versus trace q8
+`[-58]`, so the next task is quantization calibration.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

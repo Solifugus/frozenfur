@@ -22,7 +22,10 @@ generated. A Python reference trace for that planned block is now generated from
 real SmolLM2 layer-0 tensors and validated against the plan checkpoint list. The
 first plan-driven generated block RTL slice, `attn_norm -> q_proj`, is
 implemented as a 4-input x 3-output dimension-sliced smoke test and passes
-validation, simulation, lint, and synthesis.
+validation, simulation, lint, and synthesis. A full-input single-row
+`attn_norm -> q_proj` generated path now runs all 576 hidden elements through
+the same engines and passes simulation, lint, and synthesis, exposing the next
+quantization-calibration issue against the Python trace.
 
 Current runnable checks:
 
@@ -41,12 +44,13 @@ make smollm2-partition-all
 make smollm2-block-plan-all
 make smollm2-block-trace-all
 make smollm2-block-slice-all
+make smollm2-block-full-row-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all'
 ```
 
 Result:
@@ -70,6 +74,11 @@ Result:
 - SmolLM2 transformer-block Python reference trace passed validation.
 - Generated dimension-sliced `attn_norm -> q_proj` block RTL slice passed IR
   validation, simulation, Verilator lint, and `synth -noabc`.
+- Generated full-input single-row `attn_norm -> q_proj` path passed IR
+  validation, simulation, Verilator lint, and `synth -noabc`.
+- Full-row hardware-style output is `[-20]`; Python trace q8 checkpoint row 0
+  is `[-58]`, so the current integer approximation is outside the q8 tolerance
+  and needs calibration before expanding rows.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -84,7 +93,8 @@ Result:
 - `rtl/qlinear_engine.sv`
   Reusable qlinear datapath/control engine. It requests model-specific
   `weight_value` and `bias_value` through row/column query outputs; generated
-  wrappers provide the frozen constants.
+  wrappers provide the frozen constants. Row and column address widths are now
+  parameterized so full 576-wide projections are addressable.
 
 - `rtl/rmsnorm_static.sv`
   Static 4-wide fixed-point RMSNorm approximation. It uses frozen Q8 scale
@@ -380,20 +390,42 @@ This is intentionally not a full 576-wide `q_proj` yet. It proves generated
 plan/trace wiring, sequencing, placement metadata, and RTL checks for the first
 block-named subgraph.
 
+Generated SmolLM2 full-input q_proj row:
+
+```text
+path: generated/smollm2_block_full_row/block_slice_ir.json
+nodes: attn_norm -> q_proj
+slice: 576 inputs x 1 output
+placement: block0_attention on chip0
+hardware-style expected: [-20]
+trace q_proj q8 row 0: [-58]
+trace delta: [38]
+trace tolerance: q8 abs <= 2
+within tolerance: false
+simulation: PASS
+synthesis check: synth -noabc
+top cells: 45795 before ABC mapping
+hierarchy cells: 150915 before ABC mapping
+```
+
+This proves the scheduler/address path can handle a complete 576-input row. It
+also shows the current RMSNorm approximation, activation bridge, qlinear weight
+scale, and shift are not yet calibrated to the float-trace q8 checkpoint.
+
 ## Next Action
 
-Move from a dimension-sliced block smoke test toward a full-row projection check
-for `q_proj`.
+Calibrate the block-slice quantization so the full-row q_proj output can be
+compared meaningfully against the Python trace q8 checkpoint.
 
 Target output:
 
 ```text
-full-row q_proj checkpoint path
+q_proj quantization calibration
     -> consume block_graph_plan.json and block_trace.json
-    -> stream all 576 attn_norm activation elements through qlinear_engine
-    -> produce at least one complete q_proj output row
-    -> compare against the corresponding q_proj q8 checkpoint tolerance
-    -> remove the current 8-bit qlinear row/column address bottleneck
+    -> use trace scales for attn_norm and q_proj checkpoint comparison
+    -> decide whether the RMSNorm bridge is raw saturating cast or requantizer
+    -> choose qlinear shift/scale from the trace contract, not only input_dim
+    -> bring 576-input row 0 within q8 tolerance before expanding output rows
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -421,7 +453,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all'
    ```
 
 4. Continue from the "Next Action" section above.

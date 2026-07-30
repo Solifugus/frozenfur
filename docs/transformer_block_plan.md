@@ -143,3 +143,22 @@ make smollm2-block-slice-all
 The next implementation step is to remove the current qlinear address-width
 bottleneck and generate at least one full 576-input q_proj output row that can
 be checked against the `q_proj` checkpoint tolerance.
+
+That address-width step is now done. The full-input row target is:
+
+```bash
+make smollm2-block-full-row-all
+```
+
+Current result:
+
+```text
+hardware-style output: [-20]
+trace q_proj q8:       [-58]
+delta:                 [38]
+tolerance:             q8 abs <= 2
+```
+
+The next implementation step is quantization calibration: make the RMSNorm
+output bridge and qlinear requantization use a scale contract compatible with
+`block_trace.json`.

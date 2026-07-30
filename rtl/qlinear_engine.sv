@@ -7,7 +7,9 @@ module qlinear_engine #(
     parameter int W_W = 8,
     parameter int ACC_W = 32,
     parameter int OUT_W = 16,
-    parameter int SHIFT = 4
+    parameter int SHIFT = 4,
+    parameter int ROW_ADDR_W = (OUT_DIM <= 2) ? 1 : $clog2(OUT_DIM),
+    parameter int COL_ADDR_W = (IN_DIM <= 2) ? 1 : $clog2(IN_DIM)
 ) (
     input  logic clk,
     input  logic rst,
@@ -15,9 +17,9 @@ module qlinear_engine #(
     input  logic signed [IN_DIM*IN_W-1:0] input_vec,
     input  logic signed [W_W-1:0] weight_value,
     input  logic signed [ACC_W-1:0] bias_value,
-    output logic [7:0] weight_row,
-    output logic [7:0] weight_col,
-    output logic [7:0] bias_row,
+    output logic [ROW_ADDR_W-1:0] weight_row,
+    output logic [COL_ADDR_W-1:0] weight_col,
+    output logic [ROW_ADDR_W-1:0] bias_row,
     output logic busy,
     output logic done,
     output logic signed [OUT_DIM*OUT_W-1:0] output_vec
@@ -30,15 +32,15 @@ module qlinear_engine #(
     logic [IN_IDX_W-1:0] in_idx;
     logic [OUT_IDX_W-1:0] out_idx;
 
-    assign weight_row = 8'(out_idx);
-    assign weight_col = 8'(in_idx);
+    assign weight_row = ROW_ADDR_W'(out_idx);
+    assign weight_col = COL_ADDR_W'(in_idx);
 
     always_comb begin
-        bias_row = 8'(out_idx);
+        bias_row = ROW_ADDR_W'(out_idx);
         if (start && !busy) begin
-            bias_row = 8'd0;
+            bias_row = '0;
         end else if (busy && int'(in_idx) == IN_DIM - 1 && int'(out_idx) != OUT_DIM - 1) begin
-            bias_row = 8'(out_idx + 1'b1);
+            bias_row = ROW_ADDR_W'(out_idx + 1'b1);
         end
     end
 

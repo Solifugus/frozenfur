@@ -59,6 +59,7 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
     trace = json.loads((trace_dir / "block_trace.json").read_text())
     model = plan["model"]
     eps = 1
+    full_input = in_dim == model["hidden_size"]
 
     attn_weights = load_tensor(model_dir, TENSOR_NAMES["attn_norm"])[:in_dim]
     q_weights_full = load_tensor(model_dir, TENSOR_NAMES["q_proj"])[:out_dim, :in_dim]
@@ -69,6 +70,9 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
     bridge_expected = [sat_signed(value, 8) for value in rms_expected]
     q_shift = max(0, math.ceil(math.log2(max(1, in_dim))))
     expected = qlinear_reference(bridge_expected, q_weights, q_shift)
+    q_trace = trace["checkpoints"]["q_proj"]["quantized"]["values"][:out_dim]
+    q_trace_delta = [expected_value - trace_value for expected_value, trace_value in zip(expected, q_trace)]
+    trace_tolerance = trace["tolerance_contract"]["activation_q8_abs"]
 
     return {
         "source": "smollm2_block_slice",
@@ -82,7 +86,12 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
             "input_offset": 0,
             "output_offset": 0,
             "dimension_slice": True,
-            "note": "This is a tiny RTL smoke slice, not the full 576-wide q_proj accumulation.",
+            "full_input_rows": full_input,
+            "note": (
+                "This computes full-width q_proj rows, but only for a slice of output rows."
+                if full_input
+                else "This is a tiny RTL smoke slice, not the full 576-wide q_proj accumulation."
+            ),
         },
         "placement": {
             "device": "chip0",
@@ -108,8 +117,11 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
         },
         "trace_context": {
             "attn_norm_checkpoint_q8_first": trace["checkpoints"]["attn_norm"]["quantized"]["values"][:in_dim],
-            "q_proj_checkpoint_q8_first": trace["checkpoints"]["q_proj"]["quantized"]["values"][:out_dim],
+            "q_proj_checkpoint_q8_first": q_trace,
             "q_proj_checkpoint_scale": trace["checkpoints"]["q_proj"]["quantized"]["scale"],
+            "q_proj_expected_delta": q_trace_delta,
+            "q_proj_activation_tolerance": trace_tolerance,
+            "q_proj_within_trace_tolerance": all(abs(delta) <= trace_tolerance for delta in q_trace_delta),
         },
         "test_vectors": [
             {
@@ -171,6 +183,10 @@ def build_ir(artifact: dict) -> dict:
 def render_wrapper(ir: dict, artifact: dict) -> str:
     shape = ir["shape"]
     numeric = artifact["numeric"]
+    row_addr_w = 1 if shape["output_dim"] <= 2 else math.ceil(math.log2(shape["output_dim"]))
+    col_addr_w = 1 if shape["input_dim"] <= 2 else math.ceil(math.log2(shape["input_dim"]))
+    case_w = row_addr_w + col_addr_w
+    hex_digits = max(1, math.ceil(case_w / 4))
     rms_weight_assigns = "\n".join(
         f"    assign rms_weight_vec[{idx}*RMS_WEIGHT_W +: RMS_WEIGHT_W] = {sv_int(value, numeric['rms_weight_width'])};"
         for idx, value in enumerate(artifact["weights"]["attn_norm_q16"])
@@ -178,7 +194,8 @@ def render_wrapper(ir: dict, artifact: dict) -> str:
     q_weight_cases = []
     for row_idx, row in enumerate(artifact["weights"]["q_proj_q8"]):
         for col_idx, value in enumerate(row):
-            q_weight_cases.append(f"            16'h{row_idx:02x}{col_idx:02x}: q_weight_value = {sv_int(value, 8)};")
+            key = (row_idx << col_addr_w) | col_idx
+            q_weight_cases.append(f"            {case_w}'h{key:0{hex_digits}x}: q_weight_value = {sv_int(value, 8)};")
     bridge_assigns = "\n".join(
         f"    assign q_input_vec[{idx}*Q_IN_W +: Q_IN_W] = sat_to_q8(rms_output_vec[{idx}*RMS_OUT_W +: RMS_OUT_W]);"
         for idx in range(shape["input_dim"])
@@ -196,7 +213,9 @@ module block_slice_generated #(
     parameter int Q_ACC_W = {numeric["qlinear_acc_width"]},
     parameter int OUT_W = {numeric["qlinear_output_width"]},
     parameter int Q_SHIFT = {numeric["qlinear_shift"]},
-    parameter int RMS_EPS = {numeric["rms_eps"]}
+    parameter int RMS_EPS = {numeric["rms_eps"]},
+    parameter int ROW_ADDR_W = {row_addr_w},
+    parameter int COL_ADDR_W = {col_addr_w}
 ) (
     input  logic clk,
     input  logic rst,
@@ -223,10 +242,10 @@ module block_slice_generated #(
     logic signed [IN_DIM*RMS_WEIGHT_W-1:0] rms_weight_vec;
     logic signed [IN_DIM*RMS_OUT_W-1:0] rms_output_vec;
     logic signed [IN_DIM*Q_IN_W-1:0] q_input_vec;
-    logic [7:0] q_weight_row;
-    logic [7:0] q_weight_col;
+    logic [ROW_ADDR_W-1:0] q_weight_row;
+    logic [COL_ADDR_W-1:0] q_weight_col;
     /* verilator lint_off UNUSEDSIGNAL */
-    logic [7:0] q_bias_row;
+    logic [ROW_ADDR_W-1:0] q_bias_row;
     /* verilator lint_on UNUSEDSIGNAL */
     logic signed [Q_WEIGHT_W-1:0] q_weight_value;
     logic signed [Q_ACC_W-1:0] q_bias_value;
@@ -285,7 +304,9 @@ module block_slice_generated #(
         .W_W(Q_WEIGHT_W),
         .ACC_W(Q_ACC_W),
         .OUT_W(OUT_W),
-        .SHIFT(Q_SHIFT)
+        .SHIFT(Q_SHIFT),
+        .ROW_ADDR_W(ROW_ADDR_W),
+        .COL_ADDR_W(COL_ADDR_W)
     ) q_proj (
         .clk(clk),
         .rst(rst),

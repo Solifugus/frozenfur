@@ -22,6 +22,7 @@ def validate(out_dir: Path) -> None:
     require(artifact["nodes"] == ["attn_norm", "q_proj"], "unexpected slice nodes")
     require(ir["source"]["nodes"] == artifact["nodes"], "source node mismatch")
     require(artifact["slice"]["dimension_slice"] is True, "first slice must be marked dimension-sliced")
+    require(isinstance(artifact["slice"]["full_input_rows"], bool), "full_input_rows must be bool")
     require(artifact["slice"]["in_dim"] == ir["shape"]["input_dim"], "input dim mismatch")
     require(artifact["slice"]["out_dim"] == ir["shape"]["output_dim"], "output dim mismatch")
     require(artifact["placement"] == ir["placement"], "placement mismatch")
@@ -46,6 +47,8 @@ def validate(out_dir: Path) -> None:
     require(len(artifact["trace_context"]["attn_norm_checkpoint_q8_first"]) == in_dim, "trace attn_norm context length mismatch")
     require(len(artifact["trace_context"]["q_proj_checkpoint_q8_first"]) == out_dim, "trace q_proj context length mismatch")
     require(artifact["trace_context"]["q_proj_checkpoint_scale"] > 0.0, "trace q_proj scale must be positive")
+    require(len(artifact["trace_context"]["q_proj_expected_delta"]) == out_dim, "trace q_proj delta length mismatch")
+    require(isinstance(artifact["trace_context"]["q_proj_within_trace_tolerance"], bool), "trace tolerance flag must be bool")
     print(f"validated {out_dir / 'block_slice_ir.json'}")
 
 

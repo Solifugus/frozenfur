@@ -199,12 +199,17 @@ def render_model_data(ir: dict, payload: dict) -> str:
         raise SystemExit(f"Unsupported linear backend: {backend}")
     weights = payload["weights_int8"]
     bias = payload["bias_int32"]
+    row_addr_w = 1 if shape["out_dim"] <= 2 else math.ceil(math.log2(shape["out_dim"]))
+    col_addr_w = 1 if shape["in_dim"] <= 2 else math.ceil(math.log2(shape["in_dim"]))
+    case_w = row_addr_w + col_addr_w
+    hex_digits = max(1, math.ceil(case_w / 4))
     cases = []
     for row_idx, row in enumerate(weights):
         for col_idx, value in enumerate(row):
-            cases.append(f"            16'h{row_idx:02x}{col_idx:02x}: weight_value = {sv_int(value, 8)};")
+            key = (row_idx << col_addr_w) | col_idx
+            cases.append(f"            {case_w}'h{key:0{hex_digits}x}: weight_value = {sv_int(value, 8)};")
     bias_cases = [
-        f"            8'd{idx}: bias_value = {sv_int(value, 32)};"
+        f"            {row_addr_w}'d{idx}: bias_value = {sv_int(value, 32)};"
         for idx, value in enumerate(bias)
     ]
     return f"""`timescale 1ns/1ps
@@ -227,9 +232,12 @@ module qlinear_generated #(
     output logic signed [OUT_DIM*OUT_W-1:0] output_vec
 );
 
-    logic [7:0] weight_row;
-    logic [7:0] weight_col;
-    logic [7:0] bias_row;
+    localparam int ROW_ADDR_W = {row_addr_w};
+    localparam int COL_ADDR_W = {col_addr_w};
+
+    logic [ROW_ADDR_W-1:0] weight_row;
+    logic [COL_ADDR_W-1:0] weight_col;
+    logic [ROW_ADDR_W-1:0] bias_row;
     logic signed [W_W-1:0] weight_value;
     logic signed [ACC_W-1:0] bias_value;
 
@@ -254,7 +262,9 @@ module qlinear_generated #(
         .W_W(W_W),
         .ACC_W(ACC_W),
         .OUT_W(OUT_W),
-        .SHIFT(SHIFT)
+        .SHIFT(SHIFT),
+        .ROW_ADDR_W(ROW_ADDR_W),
+        .COL_ADDR_W(COL_ADDR_W)
     ) engine (
         .clk(clk),
         .rst(rst),

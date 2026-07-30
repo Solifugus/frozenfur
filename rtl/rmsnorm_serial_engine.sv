@@ -98,7 +98,9 @@ module rmsnorm_serial_engine #(
             input_latched <= '0;
             sum_square <= '0;
             denom_shift <= '0;
+            /* verilator lint_off WIDTHCONCAT */
             output_vec <= '0;
+            /* verilator lint_on WIDTHCONCAT */
         end else begin
             done <= 1'b0;
 
