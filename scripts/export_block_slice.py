@@ -23,8 +23,9 @@ def sat_signed(value: int, bits: int) -> int:
     return max(lo, min(hi, value))
 
 
-def quantize_symmetric_2d(values: list[list[float]]) -> tuple[list[list[int]], float]:
-    max_abs = max(abs(value) for row in values for value in row)
+def quantize_symmetric_2d(values: list[list[float]], scale_values: list[list[float]] | None = None) -> tuple[list[list[int]], float]:
+    source = scale_values if scale_values is not None else values
+    max_abs = max(abs(value) for row in source for value in row)
     scale = max_abs / 127.0 if max_abs else 1.0
     quantized = []
     for row in values:
@@ -46,15 +47,33 @@ def rmsnorm_reference(inputs: list[int], weights_q16: list[int], eps: int) -> li
     return [sat_signed((xval * wval) >> shift, 16) for xval, wval in zip(inputs, weights_q16)]
 
 
-def qlinear_reference(inputs: list[int], weights: list[list[int]], shift: int) -> list[int]:
+def requantize_signed(value: int, multiplier: int, shift: int, bits: int) -> int:
+    return sat_signed(round(value * multiplier / (1 << shift)), bits)
+
+
+def qlinear_reference(inputs: list[int], weights: list[list[int]], shift: int, multiplier: int = 1) -> list[int]:
     outputs = []
     for row in weights:
         acc = sum(xval * wval for xval, wval in zip(inputs, row))
-        outputs.append(sat_signed(acc >> shift, 8))
+        if multiplier == 1:
+            outputs.append(sat_signed(acc >> shift, 8))
+        else:
+            outputs.append(requantize_signed(acc, multiplier, shift, 8))
     return outputs
 
 
-def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int, out_dim: int) -> dict:
+def build_artifact(
+    model_dir: Path,
+    plan_dir: Path,
+    trace_dir: Path,
+    in_dim: int,
+    out_dim: int,
+    weight_scale_rows: int,
+    bridge_multiplier: int,
+    bridge_shift: int,
+    q_multiplier: int | None,
+    q_shift_override: int | None,
+) -> dict:
     plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
     trace = json.loads((trace_dir / "block_trace.json").read_text())
     model = plan["model"]
@@ -62,14 +81,17 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
     full_input = in_dim == model["hidden_size"]
 
     attn_weights = load_tensor(model_dir, TENSOR_NAMES["attn_norm"])[:in_dim]
-    q_weights_full = load_tensor(model_dir, TENSOR_NAMES["q_proj"])[:out_dim, :in_dim]
-    q_weights, q_weight_scale = quantize_symmetric_2d(q_weights_full.tolist())
+    q_tensor = load_tensor(model_dir, TENSOR_NAMES["q_proj"])
+    q_weights_full = q_tensor[:out_dim, :in_dim]
+    q_weight_scale_source = q_tensor[:weight_scale_rows, :in_dim]
+    q_weights, q_weight_scale = quantize_symmetric_2d(q_weights_full.tolist(), q_weight_scale_source.tolist())
     rms_weights = [int(round(float(value) * 256.0)) for value in attn_weights.tolist()]
     hidden_input = [int(round(value * 128.0)) for value in deterministic_hidden(model["hidden_size"])[:in_dim].tolist()]
     rms_expected = rmsnorm_reference(hidden_input, rms_weights, eps)
-    bridge_expected = [sat_signed(value, 8) for value in rms_expected]
-    q_shift = max(0, math.ceil(math.log2(max(1, in_dim))))
-    expected = qlinear_reference(bridge_expected, q_weights, q_shift)
+    bridge_expected = [requantize_signed(value, bridge_multiplier, bridge_shift, 8) for value in rms_expected]
+    q_shift = q_shift_override if q_shift_override is not None else max(0, math.ceil(math.log2(max(1, in_dim))))
+    q_requant_multiplier = q_multiplier if q_multiplier is not None else 1
+    expected = qlinear_reference(bridge_expected, q_weights, q_shift, q_requant_multiplier)
     q_trace = trace["checkpoints"]["q_proj"]["quantized"]["values"][:out_dim]
     q_trace_delta = [expected_value - trace_value for expected_value, trace_value in zip(expected, q_trace)]
     trace_tolerance = trace["tolerance_contract"]["activation_q8_abs"]
@@ -85,6 +107,7 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
             "out_dim": out_dim,
             "input_offset": 0,
             "output_offset": 0,
+            "weight_scale_rows": weight_scale_rows,
             "dimension_slice": True,
             "full_input_rows": full_input,
             "note": (
@@ -108,6 +131,9 @@ def build_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, in_dim: int
             "qlinear_acc_width": 32,
             "rms_weight_scale": 1.0 / 256.0,
             "qlinear_weight_scale": q_weight_scale,
+            "bridge_multiplier": bridge_multiplier,
+            "bridge_shift": bridge_shift,
+            "qlinear_requant_multiplier": q_requant_multiplier,
             "qlinear_shift": q_shift,
             "rms_eps": eps,
         },
@@ -153,10 +179,23 @@ def build_ir(artifact: dict) -> dict:
             "input": {"dtype": "int", "signed": True, "bits": numeric["input_width"]},
             "rms_weight": {"dtype": "int", "signed": True, "bits": numeric["rms_weight_width"], "scale": numeric["rms_weight_scale"]},
             "rms_output": {"dtype": "int", "signed": True, "bits": numeric["rms_output_width"]},
-            "bridge": {"dtype": "int", "signed": True, "bits": numeric["qlinear_input_width"], "cast": "signed_saturating_cast"},
+            "bridge": {
+                "dtype": "int",
+                "signed": True,
+                "bits": numeric["qlinear_input_width"],
+                "cast": "fixed_point_mul_shift_saturating_cast",
+                "multiplier": numeric["bridge_multiplier"],
+                "shift": numeric["bridge_shift"],
+            },
             "qlinear_weight": {"dtype": "int", "signed": True, "bits": numeric["qlinear_weight_width"], "scale": numeric["qlinear_weight_scale"]},
             "qlinear_accumulator": {"dtype": "int", "signed": True, "bits": numeric["qlinear_acc_width"]},
-            "output": {"dtype": "int", "signed": True, "bits": numeric["qlinear_output_width"]},
+            "output": {
+                "dtype": "int",
+                "signed": True,
+                "bits": numeric["qlinear_output_width"],
+                "requant_multiplier": numeric["qlinear_requant_multiplier"],
+                "shift": numeric["qlinear_shift"],
+            },
         },
         "schedule": {
             "kind": "serial_rmsnorm_then_single_mac_qlinear",
@@ -212,6 +251,9 @@ module block_slice_generated #(
     parameter int Q_WEIGHT_W = {numeric["qlinear_weight_width"]},
     parameter int Q_ACC_W = {numeric["qlinear_acc_width"]},
     parameter int OUT_W = {numeric["qlinear_output_width"]},
+    parameter int BRIDGE_MUL = {numeric["bridge_multiplier"]},
+    parameter int BRIDGE_SHIFT = {numeric["bridge_shift"]},
+    parameter int Q_REQUANT_MUL = {numeric["qlinear_requant_multiplier"]},
     parameter int Q_SHIFT = {numeric["qlinear_shift"]},
     parameter int RMS_EPS = {numeric["rms_eps"]},
     parameter int ROW_ADDR_W = {row_addr_w},
@@ -253,17 +295,22 @@ module block_slice_generated #(
 {rms_weight_assigns}
 
     function automatic logic signed [Q_IN_W-1:0] sat_to_q8(input logic signed [RMS_OUT_W-1:0] value);
+        localparam int BRIDGE_W = RMS_OUT_W + 16;
+        logic signed [BRIDGE_W-1:0] scaled;
+        logic signed [RMS_OUT_W-1:0] shifted;
         logic signed [RMS_OUT_W-1:0] out_max;
         logic signed [RMS_OUT_W-1:0] out_min;
         begin
+            scaled = value * BRIDGE_W'(BRIDGE_MUL);
+            shifted = RMS_OUT_W'(scaled >>> BRIDGE_SHIFT);
             out_max = {{{{(RMS_OUT_W-Q_IN_W+1){{1'b0}}}}, {{(Q_IN_W-1){{1'b1}}}}}};
             out_min = {{{{(RMS_OUT_W-Q_IN_W+1){{1'b1}}}}, {{(Q_IN_W-1){{1'b0}}}}}};
-            if (value > out_max) begin
+            if (shifted > out_max) begin
                 sat_to_q8 = {{1'b0, {{(Q_IN_W-1){{1'b1}}}}}};
-            end else if (value < out_min) begin
+            end else if (shifted < out_min) begin
                 sat_to_q8 = {{1'b1, {{(Q_IN_W-1){{1'b0}}}}}};
             end else begin
-                sat_to_q8 = value[Q_IN_W-1:0];
+                sat_to_q8 = shifted[Q_IN_W-1:0];
             end
         end
     endfunction
@@ -305,6 +352,7 @@ module block_slice_generated #(
         .ACC_W(Q_ACC_W),
         .OUT_W(OUT_W),
         .SHIFT(Q_SHIFT),
+        .REQUANT_MUL(Q_REQUANT_MUL),
         .ROW_ADDR_W(ROW_ADDR_W),
         .COL_ADDR_W(COL_ADDR_W)
     ) q_proj (
@@ -474,9 +522,25 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_slice"))
     parser.add_argument("--in-dim", type=int, default=4)
     parser.add_argument("--out-dim", type=int, default=3)
+    parser.add_argument("--weight-scale-rows", type=int)
+    parser.add_argument("--bridge-multiplier", type=int, default=1)
+    parser.add_argument("--bridge-shift", type=int, default=0)
+    parser.add_argument("--qlinear-requant-multiplier", type=int)
+    parser.add_argument("--qlinear-shift", type=int)
     args = parser.parse_args()
 
-    artifact = build_artifact(args.model_dir, args.plan_dir, args.trace_dir, args.in_dim, args.out_dim)
+    artifact = build_artifact(
+        args.model_dir,
+        args.plan_dir,
+        args.trace_dir,
+        args.in_dim,
+        args.out_dim,
+        args.weight_scale_rows if args.weight_scale_rows is not None else args.out_dim,
+        args.bridge_multiplier,
+        args.bridge_shift,
+        args.qlinear_requant_multiplier,
+        args.qlinear_shift,
+    )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "block_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")

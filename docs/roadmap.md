@@ -347,12 +347,19 @@ Current result:
   output `[-20]` versus trace q8 `[-58]`
 - added `scripts/export_block_calibration.py`
 - added `make smollm2-block-calibration-all`
-- calibration over 64 q_proj rows found best simple candidate at shift `8`,
-  mean abs q8 error `4.562`, max error `14`, and `22/64` rows within tolerance
+- calibration over 64 q_proj rows found an ideal trace-activation candidate
+  with fixed-point output requantizer `mul=79, shift=15`, mean abs q8 error
+  `0.21875`, max error `1`, and `64/64` rows within tolerance
+- hardware-feasible calibrated path uses RMSNorm bridge `mul=1017, shift=9`
+  and qlinear output requantizer `mul=77, shift=15`
+- calibrated 576-input x 1-output row simulates to `[-59]` against trace q8
+  `[-58]`
+- calibrated row passes validation, simulation, and lint
+- calibrated row synthesis was interrupted after several minutes because the
+  generated q_proj weight case-ROM backend is now the dominant bottleneck
 
-This is not yet a full `q_proj` checkpoint match. Next, calibrate RMSNorm
-requantization and qlinear output scaling with a scale-aware requantizer. Simple
-shift tuning alone is not enough to match `block_trace.json`.
+Next, replace generated combinational case-ROM weight storage with a memory-style
+backend before expanding calibrated output rows.
 
 ### M5: Tiny End-to-End Transformer
 

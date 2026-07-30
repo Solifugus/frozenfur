@@ -23,16 +23,17 @@ def validate(out_dir: Path) -> None:
     require(ir["source"]["nodes"] == artifact["nodes"], "source node mismatch")
     require(artifact["slice"]["dimension_slice"] is True, "first slice must be marked dimension-sliced")
     require(isinstance(artifact["slice"]["full_input_rows"], bool), "full_input_rows must be bool")
+    in_dim = artifact["slice"]["in_dim"]
+    out_dim = artifact["slice"]["out_dim"]
     require(artifact["slice"]["in_dim"] == ir["shape"]["input_dim"], "input dim mismatch")
     require(artifact["slice"]["out_dim"] == ir["shape"]["output_dim"], "output dim mismatch")
+    require(artifact["slice"]["weight_scale_rows"] >= out_dim, "weight scale rows must cover output rows")
     require(artifact["placement"] == ir["placement"], "placement mismatch")
     require(artifact["placement"]["block"] == "block0_attention", "slice must stay in attention block")
     require(artifact["placement"]["device"] == "chip0", "slice must stay on chip0")
     require(ir["backend"]["rms_engine"] == "rtl/rmsnorm_serial_engine.sv", "unexpected RMS backend")
     require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_engine.sv", "unexpected qlinear backend")
 
-    in_dim = artifact["slice"]["in_dim"]
-    out_dim = artifact["slice"]["out_dim"]
     vec = artifact["test_vectors"][0]
     require(len(vec["input"]) == in_dim, "input vector length mismatch")
     require(len(vec["rmsnorm_expected"]) == in_dim, "RMSNorm expected length mismatch")

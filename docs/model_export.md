@@ -158,10 +158,22 @@ make smollm2-block-calibration-all
 ```
 
 This emits `generated/smollm2_block_calibration/block_calibration.json`. It
-compares simple activation bridge, weight scale, and output shift candidates
-against the q_proj q8 trace checkpoint. The current best simple candidate is
-still outside tolerance, so the next backend change should introduce
-scale-aware requantization.
+compares simple activation bridge, weight scale, output shift, and fixed-point
+requantization candidates against the q_proj q8 trace checkpoint. The best
+hardware-feasible candidate uses RMSNorm bridge `mul=1017, shift=9` and qlinear
+requantizer `mul=77, shift=15`.
+
+Run the calibrated full-input q_proj row:
+
+```bash
+make smollm2-block-calibrated-row-all
+```
+
+This emits `generated/smollm2_block_calibrated_row/block_slice_ir.json` and
+generated RTL/testbench files. It checks 576 inputs x 1 q_proj row and currently
+simulates to `[-59]` against trace q8 `[-58]`. This target intentionally stops
+at simulation/lint; synthesis needs a memory-style weight backend before it is a
+normal regression target.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

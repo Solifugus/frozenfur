@@ -8,6 +8,8 @@ module qlinear_engine #(
     parameter int ACC_W = 32,
     parameter int OUT_W = 16,
     parameter int SHIFT = 4,
+    parameter int REQUANT_MUL = 1,
+    parameter int REQUANT_MUL_W = 16,
     parameter int ROW_ADDR_W = (OUT_DIM <= 2) ? 1 : $clog2(OUT_DIM),
     parameter int COL_ADDR_W = (IN_DIM <= 2) ? 1 : $clog2(IN_DIM)
 ) (
@@ -54,11 +56,14 @@ module qlinear_engine #(
     function automatic logic signed [OUT_W-1:0] quantize_sat(
         input logic signed [ACC_W-1:0] value
     );
+        localparam int REQUANT_W = ACC_W + REQUANT_MUL_W;
+        logic signed [REQUANT_W-1:0] scaled;
         logic signed [ACC_W-1:0] shifted;
         logic signed [ACC_W-1:0] out_max;
         logic signed [ACC_W-1:0] out_min;
         begin
-            shifted = value >>> SHIFT;
+            scaled = value * REQUANT_W'(REQUANT_MUL);
+            shifted = ACC_W'(scaled >>> SHIFT);
             out_max = {{(ACC_W-OUT_W){1'b0}}, 1'b0, {(OUT_W-1){1'b1}}};
             out_min = {{(ACC_W-OUT_W){1'b1}}, 1'b1, {(OUT_W-1){1'b0}}};
             if (shifted > out_max) begin

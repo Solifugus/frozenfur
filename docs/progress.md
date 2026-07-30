@@ -26,8 +26,10 @@ validation, simulation, lint, and synthesis. A full-input single-row
 `attn_norm -> q_proj` generated path now runs all 576 hidden elements through
 the same engines and passes simulation, lint, and synthesis, exposing the next
 quantization-calibration issue against the Python trace. A q_proj calibration
-report now evaluates simple activation/weight/shift candidates against the trace
-checkpoint across 64 rows.
+report now evaluates simple and fixed-point activation/weight/requantization
+candidates against the trace checkpoint across 64 rows. A calibrated full-input
+single-row target now uses a fixed-point RMSNorm bridge plus qlinear output
+requantizer and simulates within row-0 q8 tolerance.
 
 Current runnable checks:
 
@@ -48,12 +50,13 @@ make smollm2-block-trace-all
 make smollm2-block-slice-all
 make smollm2-block-full-row-all
 make smollm2-block-calibration-all
+make smollm2-block-calibrated-row-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-calibrated-row-all'
 ```
 
 Result:
@@ -82,10 +85,19 @@ Result:
 - Full-row hardware-style output is `[-20]`; Python trace q8 checkpoint row 0
   is `[-58]`, so the current integer approximation is outside the q8 tolerance
   and needs calibration before expanding rows.
-- q_proj calibration report passed validation. Best simple candidate over 64
-  rows is raw RMSNorm saturating cast, selected-row symmetric weights, and
-  qlinear shift `8`, with mean absolute q8 error `4.562`, max error `14`, and
-  only `22/64` rows within q8 abs tolerance `2`.
+- q_proj calibration report passed validation. Best ideal candidate over 64
+  rows assumes trace `attn_norm` q8 activations and uses selected-row symmetric
+  q_proj weights plus fixed-point output requantizer `mul=79, shift=15`; it has
+  mean absolute q8 error `0.21875`, max error `1`, and `64/64` rows within q8
+  abs tolerance `2`.
+- Best hardware-feasible candidate uses fixed-point raw RMSNorm bridge
+  `mul=1017, shift=9`, selected-row symmetric q_proj weights, and qlinear
+  output requantizer `mul=77, shift=15`; it has mean absolute q8 error
+  `0.65625`, max error `4`, and `62/64` rows within tolerance.
+- Generated calibrated full-input row target passed validation, simulation, and
+  Verilator lint. It emits `[-59]` for row 0 versus trace q8 `[-58]`. Yosys
+  synthesis for this calibrated generated case-ROM target was interrupted after
+  several minutes and remains a memory/ROM backend bottleneck.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -101,7 +113,9 @@ Result:
   Reusable qlinear datapath/control engine. It requests model-specific
   `weight_value` and `bias_value` through row/column query outputs; generated
   wrappers provide the frozen constants. Row and column address widths are now
-  parameterized so full 576-wide projections are addressable.
+  parameterized so full 576-wide projections are addressable. Output
+  requantization now supports a fixed-point multiplier plus right shift, with
+  multiplier `1` preserving the older arithmetic-shift behavior.
 
 - `rtl/rmsnorm_static.sv`
   Static 4-wide fixed-point RMSNorm approximation. It uses frozen Q8 scale
@@ -431,34 +445,57 @@ Generated q_proj calibration report:
 ```text
 path: generated/smollm2_block_calibration/block_calibration.json
 rows compared: 64
-candidate grid: 2 activation modes x 2 weight modes x 16 shifts
-best activation mode: raw_rms_saturating_cast
-best weight mode: selected_rows_symmetric
-best shift: 8
-mean abs q8 error: 4.5625
-max abs q8 error: 14
-within tolerance: 22/64
+candidate grid: arithmetic shifts plus fixed-point multiplier/shift candidates
+best ideal activation mode: trace_attn_norm_q8
+best ideal output requantizer: mul=79, shift=15
+best ideal mean abs q8 error: 0.21875
+best ideal max abs q8 error: 1
+best ideal within tolerance: 64/64
+hardware-feasible RMS bridge: mul=1017, shift=9
+hardware-feasible qlinear output requantizer: mul=77, shift=15
+hardware-feasible mean abs q8 error: 0.65625
+hardware-feasible max abs q8 error: 4
+hardware-feasible within tolerance: 62/64
 validation: scripts/validate_block_calibration.py
 ```
 
-Simple shift tuning improves the full-row mismatch, but it is not enough to meet
-the trace tolerance. The next step must change the quantization contract, not
-just choose a different fixed shift.
+Fixed-point requantization is now good enough to continue with calibrated row
+expansion, but the generated full-row case-ROM synthesis cost is now the next
+practical backend problem.
+
+Generated calibrated SmolLM2 full-input q_proj row:
+
+```text
+path: generated/smollm2_block_calibrated_row/block_slice_ir.json
+nodes: attn_norm -> q_proj
+slice: 576 inputs x 1 output
+weight scale rows: 64
+RMSNorm bridge: mul=1017, shift=9
+qlinear output requantizer: mul=77, shift=15
+hardware-style expected: [-59]
+trace q_proj q8 row 0: [-58]
+trace delta: [-1]
+trace tolerance: q8 abs <= 2
+simulation: PASS
+lint: PASS
+synthesis: interrupted; current generated case-ROM backend is too expensive
+```
 
 ## Next Action
 
-Calibrate the block-slice quantization so the full-row q_proj output can be
-compared meaningfully against the Python trace q8 checkpoint.
+Replace generated combinational case-ROM weight storage with a memory-style
+backend before expanding calibrated output rows.
 
 Target output:
 
 ```text
-q_proj quantization calibration
+q_proj memory backend
     -> consume block_graph_plan.json and block_trace.json
-    -> use trace scales for attn_norm and q_proj checkpoint comparison
-    -> decide whether the RMSNorm bridge is raw saturating cast or requantizer
-    -> add a scale-aware requantizer candidate, not only an arithmetic shift
-    -> bring 576-input row 0 within q8 tolerance before expanding output rows
+    -> keep calibrated bridge/requantizer settings
+    -> replace giant generated case statement for q_proj weights
+    -> emit memory initialization or addressable ROM table backend
+    -> rerun calibrated 576-input row synthesis
+    -> then expand from 1 output row toward 64 calibrated output rows
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -486,7 +523,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-calibrated-row-all'
    ```
 
 4. Continue from the "Next Action" section above.

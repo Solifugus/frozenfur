@@ -10,6 +10,7 @@ from pathlib import Path
 from export_block_slice import (
     qlinear_reference,
     quantize_symmetric_2d,
+    requantize_signed,
     rmsnorm_reference,
     sat_signed,
 )
@@ -43,6 +44,59 @@ def candidate_stats(outputs: list[int], target: list[int], tolerance: int) -> di
     }
 
 
+def qlinear_accumulators(inputs: list[int], weights: list[list[int]]) -> list[int]:
+    return [sum(xval * wval for xval, wval in zip(inputs, row)) for row in weights]
+
+
+def fixed_point_requantize(accumulators: list[int], multiplier: int, shift: int) -> list[int]:
+    return [sat_signed(round(acc * multiplier / (1 << shift)), 8) for acc in accumulators]
+
+
+def best_activation_requantizer(values: list[int], target: list[int]) -> dict:
+    best = None
+    for shift in range(24):
+        for multiplier in range(1, 2048):
+            outputs = [requantize_signed(value, multiplier, shift, 8) for value in values]
+            deltas = [out - ref for out, ref in zip(outputs, target)]
+            mean_abs = sum(abs(delta) for delta in deltas) / len(deltas)
+            max_abs = max(abs(delta) for delta in deltas)
+            candidate = {
+                "multiplier": multiplier,
+                "shift": shift,
+                "mean_abs_error": mean_abs,
+                "max_abs_error": max_abs,
+                "outputs": outputs,
+                "outputs_first16": outputs[:16],
+                "target_first16": target[:16],
+                "deltas_first16": deltas[:16],
+            }
+            key = (mean_abs, max_abs, shift, multiplier)
+            if best is None or key < best[0]:
+                best = (key, candidate)
+    assert best is not None
+    return best[1]
+
+
+def best_fixed_point_candidate(inputs: list[int], weights: list[list[int]], target: list[int], tolerance: int) -> dict:
+    accumulators = qlinear_accumulators(inputs, weights)
+    best = None
+    for shift in range(24):
+        for multiplier in range(1, 2048):
+            outputs = fixed_point_requantize(accumulators, multiplier, shift)
+            stats = candidate_stats(outputs, target, tolerance)
+            candidate = {
+                "requantizer": "fixed_point_mul_shift",
+                "multiplier": multiplier,
+                "shift": shift,
+                **stats,
+            }
+            key = (candidate["mean_abs_error"], candidate["max_abs_error"], -candidate["within_tolerance"], shift, multiplier)
+            if best is None or key < best[0]:
+                best = (key, candidate)
+    assert best is not None
+    return best[1]
+
+
 def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
     trace = json.loads((trace_dir / "block_trace.json").read_text())
     model = trace["model"]
@@ -60,6 +114,8 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
     rms_weights = [int(round(float(value) * 256.0)) for value in attn_weights.tolist()]
     raw_rms = rmsnorm_reference(hidden_input, rms_weights, 1)
     raw_bridge = [sat_signed(value, 8) for value in raw_rms]
+    activation_requantizer = best_activation_requantizer(raw_rms, trace_attn_q8)
+    requantized_rms_bridge = activation_requantizer["outputs"]
 
     weight_modes = {
         "selected_rows_symmetric": quantize_symmetric_2d(q_rows),
@@ -67,6 +123,7 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
     }
     activation_modes = {
         "raw_rms_saturating_cast": raw_bridge,
+        "raw_rms_fixed_point_to_trace_attn": requantized_rms_bridge,
         "trace_attn_norm_q8": trace_attn_q8,
     }
 
@@ -78,13 +135,24 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
                 stats = candidate_stats(outputs, q_target, tolerance)
                 candidates.append(
                     {
+                        "requantizer": "arithmetic_shift",
                         "weight_mode": weight_mode,
                         "activation_mode": activation_mode,
+                        "multiplier": 1,
                         "shift": shift,
                         "weight_scale": weight_scale,
                         **stats,
                     }
                 )
+            fixed_candidate = best_fixed_point_candidate(activations, weights, q_target, tolerance)
+            candidates.append(
+                {
+                    "weight_mode": weight_mode,
+                    "activation_mode": activation_mode,
+                    "weight_scale": weight_scale,
+                    **fixed_candidate,
+                }
+            )
 
     candidates.sort(key=lambda item: (item["mean_abs_error"], item["max_abs_error"], -item["within_tolerance"]))
     best = candidates[0]
@@ -102,10 +170,23 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
         "current_full_row": {
             "activation_mode": "raw_rms_saturating_cast",
             "weight_mode": "selected_rows_symmetric",
+            "requantizer": "arithmetic_shift",
+            "multiplier": 1,
             "shift": 10,
             "output_first": -20,
             "target_first": q_target[0],
             "delta_first": -20 - q_target[0],
+        },
+        "activation_requantizer": {
+            "source": "raw_rms",
+            "target": "trace_attn_norm_q8",
+            "multiplier": activation_requantizer["multiplier"],
+            "shift": activation_requantizer["shift"],
+            "mean_abs_error": activation_requantizer["mean_abs_error"],
+            "max_abs_error": activation_requantizer["max_abs_error"],
+            "outputs_first16": activation_requantizer["outputs_first16"],
+            "target_first16": activation_requantizer["target_first16"],
+            "deltas_first16": activation_requantizer["deltas_first16"],
         },
         "best": best,
         "candidates": candidates,
@@ -128,7 +209,8 @@ def main() -> None:
     print(f"rows={report['rows']}")
     print(
         "best="
-        f"{best['activation_mode']} {best['weight_mode']} shift={best['shift']} "
+        f"{best['activation_mode']} {best['weight_mode']} {best['requantizer']} "
+        f"mul={best['multiplier']} shift={best['shift']} "
         f"mae={best['mean_abs_error']:.4g} max={best['max_abs_error']} "
         f"within={best['within_tolerance']}/{best['count']}"
     )

@@ -20,11 +20,19 @@ def validate(out_dir: Path) -> None:
     require(report["hidden_size"] == 576, "unexpected hidden size")
     require(report["tolerance"]["q8_abs"] >= 0, "bad tolerance")
     candidates = report["candidates"]
-    require(len(candidates) == 64, "expected 2 activation modes x 2 weight modes x 16 shifts")
+    require(len(candidates) == 102, "expected 96 arithmetic candidates plus 6 fixed-point candidates")
+    activation_requantizer = report["activation_requantizer"]
+    require(activation_requantizer["multiplier"] > 0, "bad activation requantizer multiplier")
+    require(0 <= activation_requantizer["shift"] < 24, "bad activation requantizer shift")
+    require(activation_requantizer["max_abs_error"] >= 0, "bad activation requantizer max error")
     best = report["best"]
     require(best == candidates[0], "best candidate must be first sorted candidate")
     for item in candidates:
-        require(0 <= item["shift"] < 16, "candidate shift out of range")
+        if item["requantizer"] == "fixed_point_mul_shift":
+            require(0 <= item["shift"] < 24, "fixed-point candidate shift out of range")
+        else:
+            require(0 <= item["shift"] < 16, "candidate shift out of range")
+        require(item["multiplier"] > 0, "candidate multiplier must be positive")
         require(item["count"] == report["rows"], "candidate count mismatch")
         require(len(item["outputs_first16"]) == min(16, report["rows"]), "output preview length mismatch")
         require(len(item["target_first16"]) == min(16, report["rows"]), "target preview length mismatch")
