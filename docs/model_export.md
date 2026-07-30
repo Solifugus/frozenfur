@@ -159,9 +159,10 @@ make smollm2-block-calibration-all
 
 This emits `generated/smollm2_block_calibration/block_calibration.json`. It
 compares simple activation bridge, weight scale, output shift, and fixed-point
-requantization candidates against the q_proj q8 trace checkpoint. The best
-hardware-feasible candidate uses RMSNorm bridge `mul=1017, shift=9` and qlinear
-requantizer `mul=77, shift=15`.
+requantization candidates against the selected projection q8 trace checkpoint.
+Current hardware-feasible settings use bridge `mul=2, shift=0`; q_proj uses
+qlinear `mul=311, shift=17`, k_proj uses `mul=275, shift=17`, and v_proj uses
+`mul=677, shift=18`.
 
 Run the calibrated full-input q_proj row:
 
@@ -171,7 +172,7 @@ make smollm2-block-calibrated-row-all
 
 This emits `generated/smollm2_block_calibrated_row/block_slice_ir.json` and
 generated RTL/testbench files. It checks 576 inputs x 1 q_proj row and currently
-simulates to `[-59]` against trace q8 `[-58]`. This target intentionally stops
+simulates to `[-60]` against trace q8 `[-58]`. This target intentionally stops
 at simulation/lint; the current combinational `memory_array` storage still needs
 to become a mapped or memory-preserved ROM backend before synthesis is
 practical. The current `readmemh_sync` target is correct for simulation/lint,
@@ -180,13 +181,11 @@ as a `$mem_v2` cell under `memory -nomap`, but generic Yosys synthesis still
 does not complete in a practical time. The same aggregate also runs an ECP5
 mapping check through `coarse:map_ffram` and validates one `DP16KD` block RAM.
 The parameterized calibrated target defaults to 64 q_proj rows; its first eight
-hardware-style expected outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`,
+hardware-style expected outputs are `[-60, -77, -51, -27, 41, -55, 56, 50]`,
 and it validates sixteen ECP5 `DP16KD` block RAMs. Smaller smoke runs can set
 `SMOLLM2_BLOCK_CALIBRATED_ROWS`, `SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN`, and
-`SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD`.
-The exporter also accepts `--projection q_proj|k_proj|v_proj`; k/v currently
-reuse q_proj numeric settings until the calibration report is generalized per
-projection.
+`SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD`. The exporter also accepts
+`--projection q_proj|k_proj|v_proj`.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

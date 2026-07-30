@@ -50,13 +50,17 @@ make smollm2-block-trace-all
 make smollm2-block-slice-all
 make smollm2-block-full-row-all
 make smollm2-block-calibration-all
-make smollm2-block-calibrated-row-all
+make smollm2-block-k-calibration-all
+make smollm2-block-v-calibration-all
+make smollm2-block-calibrated-rows-all
+make smollm2-block-calibrated-k-rows-all
+make smollm2-block-calibrated-v-rows-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-calibrated-row-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all'
 ```
 
 Result:
@@ -85,17 +89,12 @@ Result:
 - Full-row hardware-style output is `[-20]`; Python trace q8 checkpoint row 0
   is `[-58]`, so the current integer approximation is outside the q8 tolerance
   and needs calibration before expanding rows.
-- q_proj calibration report passed validation. Best ideal candidate over 64
-  rows assumes trace `attn_norm` q8 activations and uses selected-row symmetric
-  q_proj weights plus fixed-point output requantizer `mul=79, shift=15`; it has
-  mean absolute q8 error `0.21875`, max error `1`, and `64/64` rows within q8
-  abs tolerance `2`.
-- Best hardware-feasible candidate uses fixed-point raw RMSNorm bridge
-  `mul=1017, shift=9`, selected-row symmetric q_proj weights, and qlinear
-  output requantizer `mul=77, shift=15`; it has mean absolute q8 error
-  `0.65625`, max error `4`, and `62/64` rows within tolerance.
+- q_proj/k_proj/v_proj calibration reports pass validation. Current
+  hardware-feasible settings use RMSNorm bridge `mul=2, shift=0`; q_proj uses
+  qlinear `mul=311, shift=17`, k_proj uses `mul=275, shift=17`, and v_proj uses
+  `mul=677, shift=18`.
 - Generated calibrated full-input row target passed validation, simulation, and
-  Verilator lint. It emits `[-59]` for row 0 versus trace q8 `[-58]`.
+  Verilator lint. It emits `[-60]` for row 0 versus trace q8 `[-58]`.
 - A combinational `memory_array` q_proj weight storage mode was added for the
   calibrated row. It works in Icarus and Verilator, but Yosys synthesis still
   did not complete in a practical time. The next backend needs a synchronous
@@ -121,9 +120,9 @@ Result:
   passes validation, simulation, lint, generic memory preservation, and ECP5
   memory mapping, and maps q_proj weights to sixteen `DP16KD` block RAMs.
 - The generated projection slice now accepts `--projection q_proj|k_proj|v_proj`.
-  The 64-row `k_proj` and `v_proj` targets both pass validation, simulation,
-  lint, generic memory preservation, and ECP5 memory mapping. They currently
-  reuse the q_proj bridge/requantizer settings as a backend smoke check.
+  The 64-row q_proj/k_proj/v_proj targets all pass validation, simulation, lint,
+  generic memory preservation, and ECP5 memory mapping with projection-specific
+  qlinear requantizer settings.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -478,15 +477,15 @@ path: generated/smollm2_block_calibration/block_calibration.json
 rows compared: 64
 candidate grid: arithmetic shifts plus fixed-point multiplier/shift candidates
 best ideal activation mode: trace_attn_norm_q8
-best ideal output requantizer: mul=79, shift=15
-best ideal mean abs q8 error: 0.21875
-best ideal max abs q8 error: 1
+best ideal output requantizer: mul=633, shift=18
+best ideal mean abs q8 error: 0.515625
+best ideal max abs q8 error: 2
 best ideal within tolerance: 64/64
-hardware-feasible RMS bridge: mul=1017, shift=9
-hardware-feasible qlinear output requantizer: mul=77, shift=15
-hardware-feasible mean abs q8 error: 0.65625
-hardware-feasible max abs q8 error: 4
-hardware-feasible within tolerance: 62/64
+hardware-feasible RMS bridge: mul=2, shift=0
+hardware-feasible qlinear output requantizer: mul=311, shift=17
+hardware-feasible mean abs q8 error: 0.78125
+hardware-feasible max abs q8 error: 3
+hardware-feasible within tolerance: 61/64
 validation: scripts/validate_block_calibration.py
 ```
 
@@ -501,11 +500,11 @@ path: generated/smollm2_block_calibrated_row/block_slice_ir.json
 nodes: attn_norm -> q_proj
 slice: 576 inputs x 1 output
 weight scale rows: 64
-RMSNorm bridge: mul=1017, shift=9
-qlinear output requantizer: mul=77, shift=15
-hardware-style expected: [-59]
+RMSNorm bridge: mul=2, shift=0
+qlinear output requantizer: mul=311, shift=17
+hardware-style expected: [-60]
 trace q_proj q8 row 0: [-58]
-trace delta: [-1]
+trace delta: [-2]
 trace tolerance: q8 abs <= 2
 weight storage: memory_array
 sync storage: readmemh_sync
@@ -523,7 +522,7 @@ Generated calibrated SmolLM2 64-row q_proj slice:
 path: generated/smollm2_block_calibrated_rows64/block_slice_ir.json
 nodes: attn_norm -> q_proj
 slice: 576 inputs x 64 outputs
-hardware-style expected first 8: [-59, -76, -50, -27, 40, -54, 56, 48]
+hardware-style expected first 8: [-60, -77, -51, -27, 41, -55, 56, 50]
 simulation: PASS
 lint: PASS
 memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
@@ -533,8 +532,13 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells
 Generated calibrated SmolLM2 64-row k_proj/v_proj slices:
 
 ```text
-k_proj first 8 hardware-style expected: [-58, -4, -10, -37, 40, -27, 0, 24]
-v_proj first 8 hardware-style expected: [1, 2, -2, -7, -19, 18, -21, -6]
+shared RMSNorm bridge: mul=2, shift=0
+q_proj qlinear requantizer: mul=311, shift=17
+k_proj qlinear requantizer: mul=275, shift=17
+v_proj qlinear requantizer: mul=677, shift=18
+q_proj first 8 hardware-style expected: [-60, -77, -51, -27, 41, -55, 56, 50]
+k_proj first 8 hardware-style expected: [-52, -4, -9, -34, 36, -25, 0, 22]
+v_proj first 8 hardware-style expected: [0, 3, -1, -7, -22, 20, -23, -7]
 simulation: PASS
 lint: PASS
 memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
@@ -543,19 +547,18 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Add per-projection calibration reports for q_proj, k_proj, and v_proj so each
-projection has its own bridge/requantizer quality contract before composing
-them into a combined QKV attention-input slice.
+Compose q_proj, k_proj, and v_proj into one scheduled QKV attention-input slice
+using the projection-specific calibration settings.
 
 Target output:
 
 ```text
-per-projection calibration
+scheduled QKV projection slice
     -> consume block_graph_plan.json and block_trace.json
-    -> evaluate q_proj, k_proj, and v_proj separately
-    -> emit selected bridge/requantizer settings per projection
-    -> rerun the 64-row projection aggregates with projection-specific settings
-    -> then compose q_proj/k_proj/v_proj into one scheduled QKV slice
+    -> reuse one attn_norm/bridge stage
+    -> run q_proj, k_proj, and v_proj schedules with separate weight ROMs
+    -> keep per-projection qlinear requantizer settings
+    -> verify q/k/v outputs against their generated reference vectors
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -583,7 +586,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-calibrated-row-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all'
    ```
 
 4. Continue from the "Next Action" section above.

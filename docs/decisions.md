@@ -357,9 +357,9 @@ Decision:
 - add fixed-point multiplier/shift output requantization to `qlinear_engine`
 - keep multiplier `1` as the default so existing arithmetic-shift generated
   paths remain stable
-- use RMSNorm bridge `mul=1017, shift=9` and qlinear output requantizer
-  `mul=77, shift=15` for the first hardware-feasible calibrated row
-- calibrated row 0 emits `[-59]` versus trace q8 `[-58]`
+- current hardware-feasible q_proj settings use RMSNorm bridge `mul=2, shift=0`
+  and qlinear output requantizer `mul=311, shift=17`
+- calibrated row 0 emits `[-60]` versus trace q8 `[-58]`
 - `memory_array` storage works for simulation/lint but still does not synthesize
   quickly enough for the calibrated full-row target
 - `readmemh_sync` plus `qlinear_sync_engine` provides the correct synchronous
@@ -375,9 +375,8 @@ Decision:
 - calibrated output expansion is parameterized by
   `SMOLLM2_BLOCK_CALIBRATED_ROWS`, with the default 64-row q_proj target mapping
   to sixteen ECP5 `DP16KD` block RAMs
-- generated projection slices now accept q_proj, k_proj, and v_proj; k/v reuse
-  q_proj numeric settings only as a backend smoke check until per-projection
-  calibration is added
+- generated projection slices now accept q_proj, k_proj, and v_proj with
+  projection-specific qlinear requantizer settings
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is per-projection calibration before composing q/k/v
-  schedules
+- next backend issue is composing q/k/v projection schedules behind one shared
+  attn_norm/bridge stage

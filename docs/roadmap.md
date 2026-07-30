@@ -347,12 +347,10 @@ Current result:
   output `[-20]` versus trace q8 `[-58]`
 - added `scripts/export_block_calibration.py`
 - added `make smollm2-block-calibration-all`
-- calibration over 64 q_proj rows found an ideal trace-activation candidate
-  with fixed-point output requantizer `mul=79, shift=15`, mean abs q8 error
-  `0.21875`, max error `1`, and `64/64` rows within tolerance
-- hardware-feasible calibrated path uses RMSNorm bridge `mul=1017, shift=9`
-  and qlinear output requantizer `mul=77, shift=15`
-- calibrated 576-input x 1-output row simulates to `[-59]` against trace q8
+- calibration over 64 q/k/v projection rows now emits projection-specific
+  settings; all three use bridge `mul=2, shift=0`, with qlinear requantizers
+  q=`311/17`, k=`275/17`, and v=`677/18`
+- calibrated 576-input x 1-output q row simulates to `[-60]` against trace q8
   `[-58]`
 - calibrated row passes validation, simulation, and lint
 - calibrated row supports `memory_array` q_proj weight storage for
@@ -370,17 +368,17 @@ Current result:
 - calibrated q_proj row generation is now parameterized by
   `SMOLLM2_BLOCK_CALIBRATED_ROWS`
 - calibrated 576-input x 64-output row group simulates successfully; the first
-  8 outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`
+  8 q outputs are `[-60, -77, -51, -27, 41, -55, 56, 50]`
 - calibrated 64-row q_proj weights map to sixteen ECP5 `DP16KD` block RAMs
 - projection generation now accepts `q_proj`, `k_proj`, or `v_proj`
-- 64-row k_proj and v_proj aggregates pass validation, simulation, lint, generic
-  memory preservation, and ECP5 `DP16KD` mapping while reusing the q_proj
-  numeric settings as a backend smoke check
+- 64-row q_proj, k_proj, and v_proj aggregates pass validation, simulation,
+  lint, generic memory preservation, and ECP5 `DP16KD` mapping with
+  projection-specific qlinear settings
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, add per-projection calibration so q_proj, k_proj, and v_proj each get
-their own bridge/requantizer settings before composing them into a QKV slice.
+Next, compose q_proj, k_proj, and v_proj into one scheduled QKV projection
+slice.
 
 ### M5: Tiny End-to-End Transformer
 

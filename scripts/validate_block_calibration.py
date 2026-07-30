@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate q_proj calibration report structure."""
+"""Validate attention projection calibration report structure."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ def require(condition: bool, message: str) -> None:
 def validate(out_dir: Path) -> None:
     report = json.loads((out_dir / "block_calibration.json").read_text())
     require(report["calibration_version"] == 1, "unsupported calibration version")
+    require(report.get("projection", "q_proj") in {"q_proj", "k_proj", "v_proj"}, "unsupported projection")
     require(report["rows"] > 0, "row count must be positive")
     require(report["hidden_size"] == 576, "unexpected hidden size")
     require(report["tolerance"]["q8_abs"] >= 0, "bad tolerance")

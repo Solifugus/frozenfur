@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export calibration candidates for the SmolLM2 q_proj block slice."""
+"""Export calibration candidates for SmolLM2 attention projection slices."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def qlinear_accumulators(inputs: list[int], weights: list[list[int]]) -> list[in
 
 
 def fixed_point_requantize(accumulators: list[int], multiplier: int, shift: int) -> list[int]:
-    return [sat_signed(round(acc * multiplier / (1 << shift)), 8) for acc in accumulators]
+    return [requantize_signed(acc, multiplier, shift, 8) for acc in accumulators]
 
 
 def best_activation_requantizer(values: list[int], target: list[int]) -> dict:
@@ -97,17 +97,18 @@ def best_fixed_point_candidate(inputs: list[int], weights: list[list[int]], targ
     return best[1]
 
 
-def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
+def build_report(model_dir: Path, trace_dir: Path, projection: str, rows: int) -> dict:
     trace = json.loads((trace_dir / "block_trace.json").read_text())
     model = trace["model"]
     hidden = model["hidden_size"]
     tolerance = trace["tolerance_contract"]["activation_q8_abs"]
-    require(rows <= hidden, "row count cannot exceed hidden size")
+    require(projection in {"q_proj", "k_proj", "v_proj"}, "unsupported projection")
 
     attn_weights = load_tensor(model_dir, TENSOR_NAMES["attn_norm"])[:hidden]
-    q_weights_full = load_tensor(model_dir, TENSOR_NAMES["q_proj"])[:, :hidden]
+    q_weights_full = load_tensor(model_dir, TENSOR_NAMES[projection])[:, :hidden]
+    require(rows <= q_weights_full.shape[0], f"row count cannot exceed {projection} rows")
     q_rows = q_weights_full[:rows].tolist()
-    q_target = trace["checkpoints"]["q_proj"]["quantized"]["values"][:rows]
+    q_target = trace["checkpoints"][projection]["quantized"]["values"][:rows]
     trace_attn_q8 = trace["checkpoints"]["attn_norm"]["quantized"]["values"][:hidden]
 
     hidden_input = [int(round(value * 128.0)) for value in deterministic_hidden(hidden).tolist()]
@@ -119,8 +120,10 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
 
     weight_modes = {
         "selected_rows_symmetric": quantize_symmetric_2d(q_rows),
-        "full_q_proj_symmetric": quantize_global(q_rows, q_weights_full.tolist()),
+        f"full_{projection}_symmetric": quantize_global(q_rows, q_weights_full.tolist()),
     }
+    selected_weights, _ = weight_modes["selected_rows_symmetric"]
+    current_outputs = qlinear_reference(raw_bridge, selected_weights, 10)
     activation_modes = {
         "raw_rms_saturating_cast": raw_bridge,
         "raw_rms_fixed_point_to_trace_attn": requantized_rms_bridge,
@@ -158,7 +161,8 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
     best = candidates[0]
     return {
         "calibration_version": 1,
-        "name": "smollm2.block0.q_proj.calibration",
+        "name": f"smollm2.block0.{projection}.calibration",
+        "projection": projection,
         "source_trace": str(trace_dir / "block_trace.json"),
         "model_dir": str(model_dir),
         "rows": rows,
@@ -173,9 +177,9 @@ def build_report(model_dir: Path, trace_dir: Path, rows: int) -> dict:
             "requantizer": "arithmetic_shift",
             "multiplier": 1,
             "shift": 10,
-            "output_first": -20,
+            "output_first": current_outputs[0],
             "target_first": q_target[0],
-            "delta_first": -20 - q_target[0],
+            "delta_first": current_outputs[0] - q_target[0],
         },
         "activation_requantizer": {
             "source": "raw_rms",
@@ -198,10 +202,11 @@ def main() -> None:
     parser.add_argument("--model-dir", type=Path, default=Path("models/SmolLM2-135M"))
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_calibration"))
+    parser.add_argument("--projection", choices=["q_proj", "k_proj", "v_proj"], default="q_proj")
     parser.add_argument("--rows", type=int, default=64)
     args = parser.parse_args()
 
-    report = build_report(args.model_dir, args.trace_dir, args.rows)
+    report = build_report(args.model_dir, args.trace_dir, args.projection, args.rows)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "block_calibration.json").write_text(json.dumps(report, indent=2) + "\n")
     best = report["best"]
