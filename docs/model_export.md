@@ -173,7 +173,9 @@ This emits `generated/smollm2_block_calibrated_row/block_slice_ir.json` and
 generated RTL/testbench files. It checks 576 inputs x 1 q_proj row and currently
 simulates to `[-59]` against trace q8 `[-58]`. This target intentionally stops
 at simulation/lint; the current combinational `memory_array` storage still needs
-to become a synchronous ROM/read-latency backend before synthesis is practical.
+to become a mapped or memory-preserved ROM backend before synthesis is
+practical. The current `readmemh_sync` target is correct for simulation/lint,
+but generic Yosys synthesis still does not complete in a practical time.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

@@ -17,6 +17,11 @@ def sv_int(value: int, width: int) -> str:
     return f"{width}'sd{value}"
 
 
+def hex_signed(value: int, width: int) -> str:
+    mask = (1 << width) - 1
+    return f"{value & mask:0{max(1, math.ceil(width / 4))}x}"
+
+
 def sat_signed(value: int, bits: int) -> int:
     lo = -(1 << (bits - 1))
     hi = (1 << (bits - 1)) - 1
@@ -74,6 +79,7 @@ def build_artifact(
     q_multiplier: int | None,
     q_shift_override: int | None,
     weight_storage: str,
+    weight_mem_path: str | None = None,
 ) -> dict:
     plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
     trace = json.loads((trace_dir / "block_trace.json").read_text())
@@ -138,6 +144,7 @@ def build_artifact(
             "qlinear_shift": q_shift,
             "rms_eps": eps,
             "qlinear_weight_storage": weight_storage,
+            "qlinear_weight_mem_path": weight_mem_path,
         },
         "weights": {
             "attn_norm_q16": rms_weights,
@@ -209,7 +216,11 @@ def build_ir(artifact: dict) -> dict:
         "placement": artifact["placement"],
         "backend": {
             "rms_engine": "rtl/rmsnorm_serial_engine.sv",
-            "qlinear_engine": "rtl/qlinear_engine.sv",
+            "qlinear_engine": (
+                "rtl/qlinear_sync_engine.sv"
+                if numeric["qlinear_weight_storage"] in {"synchronous_rom", "readmemh_sync"}
+                else "rtl/qlinear_engine.sv"
+            ),
             "wrapper": "block_slice_generated.sv",
             "testbench": "tb_block_slice_generated.sv",
             "qlinear_weight_storage": numeric["qlinear_weight_storage"],
@@ -249,28 +260,40 @@ def render_wrapper(ir: dict, artifact: dict) -> str:
         endcase
     end
 """
-    elif numeric["qlinear_weight_storage"] == "memory_array":
+    elif numeric["qlinear_weight_storage"] in {"memory_array", "synchronous_rom", "readmemh_sync"}:
         q_weight_inits = "\n".join(
             f"        q_weight_rom[{idx}] = {sv_int(value, 8)};"
             for idx, value in enumerate(q_weight_values)
         )
+        if numeric["qlinear_weight_storage"] == "readmemh_sync":
+            if not numeric["qlinear_weight_mem_path"]:
+                raise SystemExit("readmemh_sync requires qlinear_weight_mem_path")
+            q_weight_init = f"""    initial begin
+        $readmemh("{numeric["qlinear_weight_mem_path"]}", q_weight_rom);
+    end
+"""
+        else:
+            q_weight_init = f"""    initial begin
+{q_weight_inits}
+    end
+"""
+        q_weight_read = (
+            "    always_ff @(posedge clk) begin\n"
+            "        q_weight_value <= q_weight_rom[int'(q_weight_row) * IN_DIM + int'(q_weight_col)];\n"
+            "    end\n"
+            if numeric["qlinear_weight_storage"] in {"synchronous_rom", "readmemh_sync"}
+            else "    always_comb begin\n"
+            "        q_weight_value = q_weight_rom[int'(q_weight_row) * IN_DIM + int'(q_weight_col)];\n"
+            "    end\n"
+        )
         q_weight_rom = f"""    localparam int Q_WEIGHT_COUNT = OUT_DIM * IN_DIM;
     logic signed [Q_WEIGHT_W-1:0] q_weight_rom [0:Q_WEIGHT_COUNT-1];
 
-    initial begin
-{q_weight_inits}
-    end
-
-    always_comb begin
-        q_weight_value = q_weight_rom[int'(q_weight_row) * IN_DIM + int'(q_weight_col)];
-    end
+{q_weight_init}
+{q_weight_read}
 """
     else:
         raise SystemExit(f"Unsupported qlinear weight storage: {numeric['qlinear_weight_storage']}")
-    bridge_assigns = "\n".join(
-        f"    assign q_input_vec[{idx}*Q_IN_W +: Q_IN_W] = sat_to_q8(rms_output_vec[{idx}*RMS_OUT_W +: RMS_OUT_W]);"
-        for idx in range(shape["input_dim"])
-    )
     return f"""`timescale 1ns/1ps
 
 module block_slice_generated #(
@@ -288,6 +311,7 @@ module block_slice_generated #(
     parameter int Q_REQUANT_MUL = {numeric["qlinear_requant_multiplier"]},
     parameter int Q_SHIFT = {numeric["qlinear_shift"]},
     parameter int RMS_EPS = {numeric["rms_eps"]},
+    parameter int BRIDGE_IDX_W = (IN_DIM <= 2) ? 1 : $clog2(IN_DIM),
     parameter int ROW_ADDR_W = {row_addr_w},
     parameter int COL_ADDR_W = {col_addr_w}
 ) (
@@ -303,6 +327,7 @@ module block_slice_generated #(
     typedef enum logic [1:0] {{
         ST_IDLE,
         ST_RMS,
+        ST_BRIDGE,
         ST_LINEAR
     }} state_t;
 
@@ -313,6 +338,7 @@ module block_slice_generated #(
     logic q_start;
     logic q_busy;
     logic q_done;
+    logic [BRIDGE_IDX_W-1:0] bridge_idx;
     logic signed [IN_DIM*RMS_WEIGHT_W-1:0] rms_weight_vec;
     logic signed [IN_DIM*RMS_OUT_W-1:0] rms_output_vec;
     logic signed [IN_DIM*Q_IN_W-1:0] q_input_vec;
@@ -347,8 +373,6 @@ module block_slice_generated #(
         end
     endfunction
 
-{bridge_assigns}
-
 {q_weight_rom}
 
     assign q_bias_value = '0;
@@ -371,7 +395,7 @@ module block_slice_generated #(
         .output_vec(rms_output_vec)
     );
 
-    qlinear_engine #(
+    {"qlinear_sync_engine" if numeric["qlinear_weight_storage"] in {"synchronous_rom", "readmemh_sync"} else "qlinear_engine"} #(
         .IN_DIM(IN_DIM),
         .OUT_DIM(OUT_DIM),
         .IN_W(Q_IN_W),
@@ -415,6 +439,7 @@ module block_slice_generated #(
                     if (start) begin
                         busy <= 1'b1;
                         rms_start <= 1'b1;
+                        bridge_idx <= '0;
                         state <= ST_RMS;
                     end
                 end
@@ -422,8 +447,20 @@ module block_slice_generated #(
                 ST_RMS: begin
                     busy <= 1'b1 | rms_busy;
                     if (rms_done) begin
+                        bridge_idx <= '0;
+                        state <= ST_BRIDGE;
+                    end
+                end
+
+                ST_BRIDGE: begin
+                    busy <= 1'b1;
+                    q_input_vec[bridge_idx*Q_IN_W +: Q_IN_W] <=
+                        sat_to_q8(rms_output_vec[bridge_idx*RMS_OUT_W +: RMS_OUT_W]);
+                    if (int'(bridge_idx) == IN_DIM - 1) begin
                         q_start <= 1'b1;
                         state <= ST_LINEAR;
+                    end else begin
+                        bridge_idx <= bridge_idx + 1'b1;
                     end
                 end
 
@@ -554,7 +591,7 @@ def main() -> None:
     parser.add_argument("--bridge-shift", type=int, default=0)
     parser.add_argument("--qlinear-requant-multiplier", type=int)
     parser.add_argument("--qlinear-shift", type=int)
-    parser.add_argument("--weight-storage", choices=["case", "memory_array"], default="case")
+    parser.add_argument("--weight-storage", choices=["case", "memory_array", "synchronous_rom", "readmemh_sync"], default="case")
     args = parser.parse_args()
 
     artifact = build_artifact(
@@ -569,11 +606,19 @@ def main() -> None:
         args.qlinear_requant_multiplier,
         args.qlinear_shift,
         args.weight_storage,
+        str(args.out_dir / "q_proj_weights.mem") if args.weight_storage == "readmemh_sync" else None,
     )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "block_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")
     (args.out_dir / "block_slice_ir.json").write_text(json.dumps(ir, indent=2) + "\n")
+    if args.weight_storage == "readmemh_sync":
+        mem_values = [
+            hex_signed(value, artifact["numeric"]["qlinear_weight_width"])
+            for row in artifact["weights"]["q_proj_q8"]
+            for value in row
+        ]
+        (args.out_dir / "q_proj_weights.mem").write_text("\n".join(mem_values) + "\n")
     (args.out_dir / "block_slice_generated.sv").write_text(render_wrapper(ir, artifact))
     (args.out_dir / "tb_block_slice_generated.sv").write_text(render_tb(ir, artifact))
     vec = artifact["test_vectors"][0]

@@ -101,6 +101,12 @@ Result:
   did not complete in a practical time. The next backend needs a synchronous
   ROM/read-latency contract rather than another combinational wrapper storage
   form.
+- A synchronous-read qlinear engine and `readmemh_sync` q_proj storage backend
+  were added. The generated wrapper now serializes the RMSNorm-to-qlinear bridge
+  so calibrated scaling uses one bridge multiplier across 576 elements instead
+  of 576 parallel multipliers. This passes validation, simulation, and lint, but
+  generic `synth -noabc` still does not complete in a practical time; the next
+  synthesis step needs a memory-preserving Yosys flow or mapped memory primitive.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -119,6 +125,11 @@ Result:
   parameterized so full 576-wide projections are addressable. Output
   requantization now supports a fixed-point multiplier plus right shift, with
   multiplier `1` preserving the older arithmetic-shift behavior.
+
+- `rtl/qlinear_sync_engine.sv`
+  Synchronous-read variant of qlinear for ROM-backed weights. It separates
+  weight address issue from MAC consumption and tolerates registered weight
+  reads.
 
 - `rtl/rmsnorm_static.sv`
   Static 4-wide fixed-point RMSNorm approximation. It uses frozen Q8 scale
@@ -480,24 +491,26 @@ trace q_proj q8 row 0: [-58]
 trace delta: [-1]
 trace tolerance: q8 abs <= 2
 weight storage: memory_array
+sync storage: readmemh_sync
+bridge schedule: serialized fixed-point requantizer
 simulation: PASS
 lint: PASS
-synthesis: interrupted; combinational initialized-array backend is still too expensive
+synthesis: interrupted; current generic Yosys flow still flattens or overworks memory
 ```
 
 ## Next Action
 
-Introduce a synchronous ROM weight backend and update the qlinear schedule to
-handle one-cycle weight-read latency before expanding calibrated output rows.
+Make calibrated-row synthesis preserve or map the q_proj weight memory instead
+of lowering it into generic logic.
 
 Target output:
 
 ```text
-q_proj synchronous ROM backend
+q_proj memory-preserving synthesis backend
     -> consume block_graph_plan.json and block_trace.json
     -> keep calibrated bridge/requantizer settings
-    -> add a qlinear engine schedule that separates address issue from MAC use
-    -> emit readmemh or generated synchronous ROM storage for q_proj weights
+    -> keep qlinear_sync_engine and readmemh_sync storage
+    -> add a Yosys memory-preserving check or explicit memory primitive mapping
     -> rerun calibrated 576-input row synthesis
     -> then expand from 1 output row toward 64 calibrated output rows
 ```

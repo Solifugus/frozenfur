@@ -362,7 +362,10 @@ Decision:
 - calibrated row 0 emits `[-59]` versus trace q8 `[-58]`
 - `memory_array` storage works for simulation/lint but still does not synthesize
   quickly enough for the calibrated full-row target
+- `readmemh_sync` plus `qlinear_sync_engine` provides the correct synchronous
+  ROM timing contract for simulation/lint
+- generated bridge scaling is serialized to avoid 576 parallel bridge
+  multipliers
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is generated weight storage plus timing: replace the
-  combinational q_proj weight lookup with a synchronous ROM/read-latency
-  contract before expanding calibrated rows
+- next backend issue is synthesis mapping: preserve or map q_proj weight memory
+  explicitly before expanding calibrated rows

@@ -357,10 +357,14 @@ Current result:
 - calibrated row passes validation, simulation, and lint
 - calibrated row supports `memory_array` q_proj weight storage for
   simulation/lint
-- calibrated row synthesis was still interrupted after several minutes because
-  combinational initialized-array storage remains too expensive
+- added `rtl/qlinear_sync_engine.sv`
+- calibrated row now supports `readmemh_sync` q_proj storage and registered
+  weight reads
+- generated block slice now serializes the RMSNorm-to-qlinear bridge
+- calibrated row synthesis was still interrupted after several minutes in the
+  current generic Yosys flow
 
-Next, add a synchronous ROM/read-latency qlinear backend before expanding
+Next, make synthesis preserve/map q_proj weight memory before expanding
 calibrated output rows.
 
 ### M5: Tiny End-to-End Transformer

@@ -1,6 +1,7 @@
 RTL := rtl/qlinear_static.sv
 TB := sim/tb_qlinear_static.sv
 ENGINE_RTL := rtl/qlinear_engine.sv
+SYNC_ENGINE_RTL := rtl/qlinear_sync_engine.sv
 RMSNORM_RTL := rtl/rmsnorm_static.sv
 RMSNORM_ENGINE_RTL := rtl/rmsnorm_engine.sv
 RMSNORM_SERIAL_ENGINE_RTL := rtl/rmsnorm_serial_engine.sv
@@ -273,7 +274,7 @@ export-smollm2-block-calibrated-row: export-smollm2-block-trace
 		--bridge-shift 9 \
 		--qlinear-requant-multiplier 77 \
 		--qlinear-shift 15 \
-		--weight-storage memory_array
+		--weight-storage readmemh_sync
 
 validate-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
 	$(PYTHON) scripts/validate_block_slice.py $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)
@@ -281,16 +282,16 @@ validate-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
 sim-smollm2-block-calibrated-row: $(BUILD) export-smollm2-block-calibrated-row
 	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_calibrated_row_sim \
 		$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/tb_block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv \
-		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL)
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL)
 	vvp $(BUILD)/smollm2_block_calibrated_row_sim
 
 lint-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
 	verilator --lint-only --timing -Wall --top-module tb_block_slice_generated \
-		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) \
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) \
 		$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/tb_block_slice_generated.sv
 
 synth-smollm2-block-calibrated-row: $(BUILD) export-smollm2-block-calibrated-row
-	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
 		-l $(BUILD)/smollm2_block_calibrated_row_yosys.log
 
 export-smollm2-block-calibration: export-smollm2-block-trace

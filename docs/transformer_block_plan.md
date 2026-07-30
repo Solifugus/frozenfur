@@ -190,7 +190,7 @@ trace q_proj q8: [-58]
 delta: [-1]
 ```
 
-The current `memory_array` storage mode works for simulation/lint but still does
-not make calibrated row synthesis practical. The next generated backend should
-use synchronous ROM/read-latency storage and update qlinear scheduling to consume
-weights one cycle after issuing an address.
+The current calibrated row now uses `readmemh_sync` storage, registered weight
+reads, and a serialized bridge stage. It works for simulation/lint but still
+does not make generic calibrated-row synthesis practical. The next generated
+backend should preserve or map q_proj weight memory explicitly.
