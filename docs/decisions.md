@@ -375,7 +375,9 @@ Decision:
 - calibrated output expansion is parameterized by
   `SMOLLM2_BLOCK_CALIBRATED_ROWS`, with the default 64-row q_proj target mapping
   to sixteen ECP5 `DP16KD` block RAMs
+- generated projection slices now accept q_proj, k_proj, and v_proj; k/v reuse
+  q_proj numeric settings only as a backend smoke check until per-projection
+  calibration is added
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is applying the calibrated projection flow to the next
-  attention projection while keeping ROM preservation and ECP5 memory mapping
-  stable
+- next backend issue is per-projection calibration before composing q/k/v
+  schedules

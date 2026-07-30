@@ -372,12 +372,15 @@ Current result:
 - calibrated 576-input x 64-output row group simulates successfully; the first
   8 outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`
 - calibrated 64-row q_proj weights map to sixteen ECP5 `DP16KD` block RAMs
+- projection generation now accepts `q_proj`, `k_proj`, or `v_proj`
+- 64-row k_proj and v_proj aggregates pass validation, simulation, lint, generic
+  memory preservation, and ECP5 `DP16KD` mapping while reusing the q_proj
+  numeric settings as a backend smoke check
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, add the next calibrated attention projection slice while keeping the
-row-parameterized memory-preservation and ECP5 `DP16KD` mapping checks in the
-aggregate.
+Next, add per-projection calibration so q_proj, k_proj, and v_proj each get
+their own bridge/requantizer settings before composing them into a QKV slice.
 
 ### M5: Tiny End-to-End Transformer
 

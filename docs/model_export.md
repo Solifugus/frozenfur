@@ -184,6 +184,9 @@ hardware-style expected outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`,
 and it validates sixteen ECP5 `DP16KD` block RAMs. Smaller smoke runs can set
 `SMOLLM2_BLOCK_CALIBRATED_ROWS`, `SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN`, and
 `SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD`.
+The exporter also accepts `--projection q_proj|k_proj|v_proj`; k/v currently
+reuse q_proj numeric settings until the calibration report is generalized per
+projection.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

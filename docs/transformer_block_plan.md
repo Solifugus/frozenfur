@@ -197,6 +197,8 @@ under `memory -nomap` and maps it to one ECP5 `DP16KD` block RAM through
 `coarse:map_ffram`, but it still does not make generic calibrated-row synthesis
 practical. The calibrated q_proj target is now row-parameterized and defaults to
 64 rows; its first eight outputs are `[-59, -76, -50, -27, 40, -54, 56, 48]`,
-and it maps q_proj weights to sixteen ECP5 `DP16KD` block RAMs. The next
-generated backend should apply the same calibrated projection flow to the next
-attention projection while keeping those memory checks stable.
+and it maps q_proj weights to sixteen ECP5 `DP16KD` block RAMs. The same
+projection backend now generates k_proj and v_proj 64-row slices and maps each
+to sixteen ECP5 `DP16KD` block RAMs while reusing q_proj numeric settings. The
+next generated backend should add per-projection calibration before composing a
+combined QKV slice.

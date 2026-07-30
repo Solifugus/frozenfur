@@ -120,6 +120,10 @@ Result:
   `SMOLLM2_BLOCK_CALIBRATED_ROWS`. The default target covers 64 full-input rows,
   passes validation, simulation, lint, generic memory preservation, and ECP5
   memory mapping, and maps q_proj weights to sixteen `DP16KD` block RAMs.
+- The generated projection slice now accepts `--projection q_proj|k_proj|v_proj`.
+  The 64-row `k_proj` and `v_proj` targets both pass validation, simulation,
+  lint, generic memory preservation, and ECP5 memory mapping. They currently
+  reuse the q_proj bridge/requantizer settings as a backend smoke check.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -526,22 +530,32 @@ memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
 ECP5 memory mapping check: PASS, top has 16 DP16KD cells
 ```
 
+Generated calibrated SmolLM2 64-row k_proj/v_proj slices:
+
+```text
+k_proj first 8 hardware-style expected: [-58, -4, -10, -37, 40, -27, 0, 24]
+v_proj first 8 hardware-style expected: [1, 2, -2, -7, -19, 18, -21, -6]
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
+ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
+```
+
 ## Next Action
 
-Move from calibrated q_proj row expansion to the next attention projection
-subgraph while keeping the parameterized row-count path available for smaller
-smoke runs.
+Add per-projection calibration reports for q_proj, k_proj, and v_proj so each
+projection has its own bridge/requantizer quality contract before composing
+them into a combined QKV attention-input slice.
 
 Target output:
 
 ```text
-next attention projection slice
+per-projection calibration
     -> consume block_graph_plan.json and block_trace.json
-    -> keep calibrated bridge/requantizer settings
-    -> keep qlinear_sync_engine and readmemh_sync storage
-    -> keep the Yosys memory-preserving check
-    -> keep the ECP5 DP16KD mapping check
-    -> add calibrated k_proj or v_proj rows using the same row-parameterized flow
+    -> evaluate q_proj, k_proj, and v_proj separately
+    -> emit selected bridge/requantizer settings per projection
+    -> rerun the 64-row projection aggregates with projection-specific settings
+    -> then compose q_proj/k_proj/v_proj into one scheduled QKV slice
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace

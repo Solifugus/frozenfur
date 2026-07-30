@@ -71,6 +71,7 @@ def build_artifact(
     model_dir: Path,
     plan_dir: Path,
     trace_dir: Path,
+    projection: str,
     in_dim: int,
     out_dim: int,
     weight_scale_rows: int,
@@ -86,11 +87,15 @@ def build_artifact(
     model = plan["model"]
     eps = 1
     full_input = in_dim == model["hidden_size"]
+    if projection not in {"q_proj", "k_proj", "v_proj"}:
+        raise SystemExit(f"Unsupported projection: {projection}")
 
     attn_weights = load_tensor(model_dir, TENSOR_NAMES["attn_norm"])[:in_dim]
-    q_tensor = load_tensor(model_dir, TENSOR_NAMES["q_proj"])
+    q_tensor = load_tensor(model_dir, TENSOR_NAMES[projection])
+    if out_dim > q_tensor.shape[0]:
+        raise SystemExit(f"{projection} has only {q_tensor.shape[0]} rows, requested {out_dim}")
     q_weights_full = q_tensor[:out_dim, :in_dim]
-    q_weight_scale_source = q_tensor[:weight_scale_rows, :in_dim]
+    q_weight_scale_source = q_tensor[:min(weight_scale_rows, q_tensor.shape[0]), :in_dim]
     q_weights, q_weight_scale = quantize_symmetric_2d(q_weights_full.tolist(), q_weight_scale_source.tolist())
     rms_weights = [int(round(float(value) * 256.0)) for value in attn_weights.tolist()]
     hidden_input = [int(round(value * 128.0)) for value in deterministic_hidden(model["hidden_size"])[:in_dim].tolist()]
@@ -99,7 +104,7 @@ def build_artifact(
     q_shift = q_shift_override if q_shift_override is not None else max(0, math.ceil(math.log2(max(1, in_dim))))
     q_requant_multiplier = q_multiplier if q_multiplier is not None else 1
     expected = qlinear_reference(bridge_expected, q_weights, q_shift, q_requant_multiplier)
-    q_trace = trace["checkpoints"]["q_proj"]["quantized"]["values"][:out_dim]
+    q_trace = trace["checkpoints"][projection]["quantized"]["values"][:out_dim]
     q_trace_delta = [expected_value - trace_value for expected_value, trace_value in zip(expected, q_trace)]
     trace_tolerance = trace["tolerance_contract"]["activation_q8_abs"]
 
@@ -108,7 +113,8 @@ def build_artifact(
         "model_dir": str(model_dir),
         "source_plan": str(plan_dir / "block_graph_plan.json"),
         "source_trace": str(trace_dir / "block_trace.json"),
-        "nodes": ["attn_norm", "q_proj"],
+        "nodes": ["attn_norm", projection],
+        "projection": projection,
         "slice": {
             "in_dim": in_dim,
             "out_dim": out_dim,
@@ -118,9 +124,9 @@ def build_artifact(
             "dimension_slice": True,
             "full_input_rows": full_input,
             "note": (
-                "This computes full-width q_proj rows, but only for a slice of output rows."
+                f"This computes full-width {projection} rows, but only for a slice of output rows."
                 if full_input
-                else "This is a tiny RTL smoke slice, not the full 576-wide q_proj accumulation."
+                else f"This is a tiny RTL smoke slice, not the full 576-wide {projection} accumulation."
             ),
         },
         "placement": {
@@ -149,14 +155,24 @@ def build_artifact(
         "weights": {
             "attn_norm_q16": rms_weights,
             "q_proj_q8": q_weights,
+            "projection_q8": q_weights,
         },
         "trace_context": {
             "attn_norm_checkpoint_q8_first": trace["checkpoints"]["attn_norm"]["quantized"]["values"][:in_dim],
-            "q_proj_checkpoint_q8_first": q_trace,
-            "q_proj_checkpoint_scale": trace["checkpoints"]["q_proj"]["quantized"]["scale"],
-            "q_proj_expected_delta": q_trace_delta,
+            "projection_checkpoint": projection,
+            "projection_checkpoint_q8_first": q_trace,
+            "projection_checkpoint_scale": trace["checkpoints"][projection]["quantized"]["scale"],
+            "projection_expected_delta": q_trace_delta,
             "q_proj_activation_tolerance": trace_tolerance,
-            "q_proj_within_trace_tolerance": all(abs(delta) <= trace_tolerance for delta in q_trace_delta),
+            "projection_within_trace_tolerance": all(abs(delta) <= trace_tolerance for delta in q_trace_delta),
+            "q_proj_checkpoint_q8_first": q_trace if projection == "q_proj" else [],
+            "q_proj_checkpoint_scale": trace["checkpoints"][projection]["quantized"]["scale"] if projection == "q_proj" else None,
+            "q_proj_expected_delta": q_trace_delta if projection == "q_proj" else [],
+            "q_proj_within_trace_tolerance": (
+                all(abs(delta) <= trace_tolerance for delta in q_trace_delta)
+                if projection == "q_proj"
+                else False
+            ),
         },
         "test_vectors": [
             {
@@ -171,10 +187,11 @@ def build_artifact(
 
 def build_ir(artifact: dict) -> dict:
     numeric = artifact["numeric"]
+    projection = artifact["projection"]
     return {
         "ir_version": 1,
         "op": "block_slice",
-        "name": "smollm2.block0.attn_norm_q_proj.slice",
+        "name": f"smollm2.block0.attn_norm_{projection}.slice",
         "source": {
             "plan": artifact["source_plan"],
             "trace": artifact["source_trace"],
@@ -210,7 +227,7 @@ def build_ir(artifact: dict) -> dict:
             "kind": "serial_rmsnorm_then_single_mac_qlinear",
             "nodes": [
                 {"id": "attn_norm", "schedule": "serial"},
-                {"id": "q_proj", "schedule": "single_mac_serial"},
+                {"id": projection, "schedule": "single_mac_serial"},
             ],
         },
         "placement": artifact["placement"],
@@ -227,7 +244,7 @@ def build_ir(artifact: dict) -> dict:
         },
         "verification": {
             "reference": "block_slice_artifact.json:test_vectors",
-            "source_trace_checkpoint": "q_proj",
+            "source_trace_checkpoint": projection,
             "dimension_slice": artifact["slice"]["dimension_slice"],
         },
     }
@@ -584,6 +601,7 @@ def main() -> None:
     parser.add_argument("--plan-dir", type=Path, default=Path("generated/smollm2_block_plan"))
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_slice"))
+    parser.add_argument("--projection", choices=["q_proj", "k_proj", "v_proj"], default="q_proj")
     parser.add_argument("--in-dim", type=int, default=4)
     parser.add_argument("--out-dim", type=int, default=3)
     parser.add_argument("--weight-scale-rows", type=int)
@@ -598,6 +616,7 @@ def main() -> None:
         args.model_dir,
         args.plan_dir,
         args.trace_dir,
+        args.projection,
         args.in_dim,
         args.out_dim,
         args.weight_scale_rows if args.weight_scale_rows is not None else args.out_dim,
@@ -606,7 +625,7 @@ def main() -> None:
         args.qlinear_requant_multiplier,
         args.qlinear_shift,
         args.weight_storage,
-        str(args.out_dir / "q_proj_weights.mem") if args.weight_storage == "readmemh_sync" else None,
+        str(args.out_dir / f"{args.projection}_weights.mem") if args.weight_storage == "readmemh_sync" else None,
     )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -618,7 +637,7 @@ def main() -> None:
             for row in artifact["weights"]["q_proj_q8"]
             for value in row
         ]
-        (args.out_dir / "q_proj_weights.mem").write_text("\n".join(mem_values) + "\n")
+        (args.out_dir / f"{args.projection}_weights.mem").write_text("\n".join(mem_values) + "\n")
     (args.out_dir / "block_slice_generated.sv").write_text(render_wrapper(ir, artifact))
     (args.out_dir / "tb_block_slice_generated.sv").write_text(render_tb(ir, artifact))
     vec = artifact["test_vectors"][0]
