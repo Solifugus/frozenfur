@@ -53,7 +53,7 @@ def rmsnorm_reference(inputs: list[int], weights_q16: list[int], eps: int) -> li
 
 
 def requantize_signed(value: int, multiplier: int, shift: int, bits: int) -> int:
-    return sat_signed(round(value * multiplier / (1 << shift)), bits)
+    return sat_signed((value * multiplier) >> shift, bits)
 
 
 def qlinear_reference(inputs: list[int], weights: list[list[int]], shift: int, multiplier: int = 1) -> list[int]:

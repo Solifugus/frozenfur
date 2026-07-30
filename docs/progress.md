@@ -113,6 +113,12 @@ Result:
 - An ECP5 memory-mapping check was added. It runs `synth_ecp5` through
   `coarse:map_ffram`, emits JSON stats, and validates that the generated q_proj
   ROM maps to one `DP16KD` block RAM.
+- Fixed-point Python reference requantization now matches RTL arithmetic-right
+  shift semantics instead of using host `round()`. This matters for negative
+  calibrated outputs when expanding past row 0.
+- A calibrated 576-input x 4-output q_proj target was added. It passes
+  validation, simulation, lint, generic memory preservation, and ECP5 memory
+  mapping. It maps the q_proj ROM to two `DP16KD` block RAMs.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -506,10 +512,23 @@ ECP5 memory mapping check: PASS, top has 1 DP16KD cell
 synthesis: interrupted; current generic Yosys flow still flattens or overworks memory
 ```
 
+Generated calibrated SmolLM2 4-row q_proj slice:
+
+```text
+path: generated/smollm2_block_calibrated_rows4/block_slice_ir.json
+nodes: attn_norm -> q_proj
+slice: 576 inputs x 4 outputs
+hardware-style expected: [-59, -76, -50, -27]
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
+ECP5 memory mapping check: PASS, top has 2 DP16KD cells
+```
+
 ## Next Action
 
-Expand the calibrated q_proj target from one row toward a larger row group while
-keeping the ROM-backed, ECP5-mapped weight memory checks in the aggregate.
+Expand the calibrated q_proj target from 4 rows toward 64 rows while keeping the
+ROM-backed, ECP5-mapped weight memory checks in the aggregate.
 
 Target output:
 
@@ -520,7 +539,7 @@ q_proj memory-preserving synthesis backend
     -> keep qlinear_sync_engine and readmemh_sync storage
     -> keep the Yosys memory-preserving check
     -> keep the ECP5 DP16KD mapping check
-    -> expand from 1 output row toward 64 calibrated output rows
+    -> expand from 4 output rows toward 64 calibrated output rows
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace

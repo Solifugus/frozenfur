@@ -370,6 +370,10 @@ Decision:
   validates the q_proj ROM remains as a `$mem_v2` cell
 - the calibrated-row aggregate now includes an ECP5 `coarse:map_ffram` check
   that validates the q_proj ROM maps to one `DP16KD` block RAM
+- fixed-point exporter references must use RTL-style arithmetic right shifts,
+  not host floating-point rounding
+- calibrated output expansion now has a 4-row target that maps q_proj weights
+  to two ECP5 `DP16KD` block RAMs
 - do not make calibrated full-row synthesis a normal aggregate target yet
 - next backend issue is calibrated row expansion while keeping ROM preservation
   and ECP5 memory mapping stable

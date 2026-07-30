@@ -365,11 +365,15 @@ Current result:
   ROM remains as a `$mem_v2` cell
 - calibrated row now has a fast ECP5 memory-mapping check proving the q_proj ROM
   maps to one `DP16KD` block RAM
+- fixed-point exporter references now use the same arithmetic-right-shift
+  semantics as RTL
+- calibrated 576-input x 4-output row group simulates to
+  `[-59, -76, -50, -27]` and maps q_proj weights to two ECP5 `DP16KD` block RAMs
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, expand calibrated output rows while keeping the memory-preservation and
-ECP5 `DP16KD` mapping checks in the aggregate.
+Next, expand from 4 calibrated output rows toward 64 while keeping the
+memory-preservation and ECP5 `DP16KD` mapping checks in the aggregate.
 
 ### M5: Tiny End-to-End Transformer
 
