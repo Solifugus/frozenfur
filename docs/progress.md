@@ -95,9 +95,12 @@ Result:
   output requantizer `mul=77, shift=15`; it has mean absolute q8 error
   `0.65625`, max error `4`, and `62/64` rows within tolerance.
 - Generated calibrated full-input row target passed validation, simulation, and
-  Verilator lint. It emits `[-59]` for row 0 versus trace q8 `[-58]`. Yosys
-  synthesis for this calibrated generated case-ROM target was interrupted after
-  several minutes and remains a memory/ROM backend bottleneck.
+  Verilator lint. It emits `[-59]` for row 0 versus trace q8 `[-58]`.
+- A combinational `memory_array` q_proj weight storage mode was added for the
+  calibrated row. It works in Icarus and Verilator, but Yosys synthesis still
+  did not complete in a practical time. The next backend needs a synchronous
+  ROM/read-latency contract rather than another combinational wrapper storage
+  form.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -476,24 +479,25 @@ hardware-style expected: [-59]
 trace q_proj q8 row 0: [-58]
 trace delta: [-1]
 trace tolerance: q8 abs <= 2
+weight storage: memory_array
 simulation: PASS
 lint: PASS
-synthesis: interrupted; current generated case-ROM backend is too expensive
+synthesis: interrupted; combinational initialized-array backend is still too expensive
 ```
 
 ## Next Action
 
-Replace generated combinational case-ROM weight storage with a memory-style
-backend before expanding calibrated output rows.
+Introduce a synchronous ROM weight backend and update the qlinear schedule to
+handle one-cycle weight-read latency before expanding calibrated output rows.
 
 Target output:
 
 ```text
-q_proj memory backend
+q_proj synchronous ROM backend
     -> consume block_graph_plan.json and block_trace.json
     -> keep calibrated bridge/requantizer settings
-    -> replace giant generated case statement for q_proj weights
-    -> emit memory initialization or addressable ROM table backend
+    -> add a qlinear engine schedule that separates address issue from MAC use
+    -> emit readmemh or generated synchronous ROM storage for q_proj weights
     -> rerun calibrated 576-input row synthesis
     -> then expand from 1 output row toward 64 calibrated output rows
 ```

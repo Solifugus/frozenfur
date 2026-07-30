@@ -347,7 +347,7 @@ Decision:
 - next introduce scale-aware requantization for the RMSNorm-to-qlinear bridge
   and/or qlinear output rather than trying more fixed shifts
 
-## 2026-07-30: Calibrated Row Needs Memory Backend
+## 2026-07-30: Calibrated Row Needs Synchronous ROM Backend
 
 Scale-aware fixed-point requantization gets the first calibrated 576-input q_proj
 row inside q8 tolerance.
@@ -360,6 +360,9 @@ Decision:
 - use RMSNorm bridge `mul=1017, shift=9` and qlinear output requantizer
   `mul=77, shift=15` for the first hardware-feasible calibrated row
 - calibrated row 0 emits `[-59]` versus trace q8 `[-58]`
+- `memory_array` storage works for simulation/lint but still does not synthesize
+  quickly enough for the calibrated full-row target
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is generated weight storage: replace the large q_proj case
-  statement with memory-style ROM before expanding calibrated rows
+- next backend issue is generated weight storage plus timing: replace the
+  combinational q_proj weight lookup with a synchronous ROM/read-latency
+  contract before expanding calibrated rows

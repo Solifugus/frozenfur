@@ -33,6 +33,7 @@ def validate(out_dir: Path) -> None:
     require(artifact["placement"]["device"] == "chip0", "slice must stay on chip0")
     require(ir["backend"]["rms_engine"] == "rtl/rmsnorm_serial_engine.sv", "unexpected RMS backend")
     require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_engine.sv", "unexpected qlinear backend")
+    require(ir["backend"]["qlinear_weight_storage"] in {"case", "memory_array"}, "unexpected qlinear weight storage")
 
     vec = artifact["test_vectors"][0]
     require(len(vec["input"]) == in_dim, "input vector length mismatch")

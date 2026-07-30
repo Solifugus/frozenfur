@@ -272,7 +272,8 @@ export-smollm2-block-calibrated-row: export-smollm2-block-trace
 		--bridge-multiplier 1017 \
 		--bridge-shift 9 \
 		--qlinear-requant-multiplier 77 \
-		--qlinear-shift 15
+		--qlinear-shift 15 \
+		--weight-storage memory_array
 
 validate-smollm2-block-calibrated-row: export-smollm2-block-calibrated-row
 	$(PYTHON) scripts/validate_block_slice.py $(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN)

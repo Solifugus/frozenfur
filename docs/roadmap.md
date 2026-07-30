@@ -355,11 +355,13 @@ Current result:
 - calibrated 576-input x 1-output row simulates to `[-59]` against trace q8
   `[-58]`
 - calibrated row passes validation, simulation, and lint
-- calibrated row synthesis was interrupted after several minutes because the
-  generated q_proj weight case-ROM backend is now the dominant bottleneck
+- calibrated row supports `memory_array` q_proj weight storage for
+  simulation/lint
+- calibrated row synthesis was still interrupted after several minutes because
+  combinational initialized-array storage remains too expensive
 
-Next, replace generated combinational case-ROM weight storage with a memory-style
-backend before expanding calibrated output rows.
+Next, add a synchronous ROM/read-latency qlinear backend before expanding
+calibrated output rows.
 
 ### M5: Tiny End-to-End Transformer
 

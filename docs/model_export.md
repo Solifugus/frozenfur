@@ -172,8 +172,8 @@ make smollm2-block-calibrated-row-all
 This emits `generated/smollm2_block_calibrated_row/block_slice_ir.json` and
 generated RTL/testbench files. It checks 576 inputs x 1 q_proj row and currently
 simulates to `[-59]` against trace q8 `[-58]`. This target intentionally stops
-at simulation/lint; synthesis needs a memory-style weight backend before it is a
-normal regression target.
+at simulation/lint; the current combinational `memory_array` storage still needs
+to become a synchronous ROM/read-latency backend before synthesis is practical.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

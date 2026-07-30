@@ -73,6 +73,7 @@ def build_artifact(
     bridge_shift: int,
     q_multiplier: int | None,
     q_shift_override: int | None,
+    weight_storage: str,
 ) -> dict:
     plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
     trace = json.loads((trace_dir / "block_trace.json").read_text())
@@ -136,6 +137,7 @@ def build_artifact(
             "qlinear_requant_multiplier": q_requant_multiplier,
             "qlinear_shift": q_shift,
             "rms_eps": eps,
+            "qlinear_weight_storage": weight_storage,
         },
         "weights": {
             "attn_norm_q16": rms_weights,
@@ -210,6 +212,7 @@ def build_ir(artifact: dict) -> dict:
             "qlinear_engine": "rtl/qlinear_engine.sv",
             "wrapper": "block_slice_generated.sv",
             "testbench": "tb_block_slice_generated.sv",
+            "qlinear_weight_storage": numeric["qlinear_weight_storage"],
         },
         "verification": {
             "reference": "block_slice_artifact.json:test_vectors",
@@ -231,10 +234,39 @@ def render_wrapper(ir: dict, artifact: dict) -> str:
         for idx, value in enumerate(artifact["weights"]["attn_norm_q16"])
     )
     q_weight_cases = []
+    q_weight_values = []
     for row_idx, row in enumerate(artifact["weights"]["q_proj_q8"]):
         for col_idx, value in enumerate(row):
             key = (row_idx << col_addr_w) | col_idx
             q_weight_cases.append(f"            {case_w}'h{key:0{hex_digits}x}: q_weight_value = {sv_int(value, 8)};")
+            q_weight_values.append(value)
+    q_weight_array = ", ".join(sv_int(value, 8) for value in q_weight_values)
+    if numeric["qlinear_weight_storage"] == "case":
+        q_weight_rom = f"""    always_comb begin
+        case ({{q_weight_row, q_weight_col}})
+{chr(10).join(q_weight_cases)}
+            default: q_weight_value = 8'sd0;
+        endcase
+    end
+"""
+    elif numeric["qlinear_weight_storage"] == "memory_array":
+        q_weight_inits = "\n".join(
+            f"        q_weight_rom[{idx}] = {sv_int(value, 8)};"
+            for idx, value in enumerate(q_weight_values)
+        )
+        q_weight_rom = f"""    localparam int Q_WEIGHT_COUNT = OUT_DIM * IN_DIM;
+    logic signed [Q_WEIGHT_W-1:0] q_weight_rom [0:Q_WEIGHT_COUNT-1];
+
+    initial begin
+{q_weight_inits}
+    end
+
+    always_comb begin
+        q_weight_value = q_weight_rom[int'(q_weight_row) * IN_DIM + int'(q_weight_col)];
+    end
+"""
+    else:
+        raise SystemExit(f"Unsupported qlinear weight storage: {numeric['qlinear_weight_storage']}")
     bridge_assigns = "\n".join(
         f"    assign q_input_vec[{idx}*Q_IN_W +: Q_IN_W] = sat_to_q8(rms_output_vec[{idx}*RMS_OUT_W +: RMS_OUT_W]);"
         for idx in range(shape["input_dim"])
@@ -317,12 +349,7 @@ module block_slice_generated #(
 
 {bridge_assigns}
 
-    always_comb begin
-        case ({{q_weight_row, q_weight_col}})
-{chr(10).join(q_weight_cases)}
-            default: q_weight_value = 8'sd0;
-        endcase
-    end
+{q_weight_rom}
 
     assign q_bias_value = '0;
 
@@ -527,6 +554,7 @@ def main() -> None:
     parser.add_argument("--bridge-shift", type=int, default=0)
     parser.add_argument("--qlinear-requant-multiplier", type=int)
     parser.add_argument("--qlinear-shift", type=int)
+    parser.add_argument("--weight-storage", choices=["case", "memory_array"], default="case")
     args = parser.parse_args()
 
     artifact = build_artifact(
@@ -540,6 +568,7 @@ def main() -> None:
         args.bridge_shift,
         args.qlinear_requant_multiplier,
         args.qlinear_shift,
+        args.weight_storage,
     )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)

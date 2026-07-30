@@ -190,5 +190,7 @@ trace q_proj q8: [-58]
 delta: [-1]
 ```
 
-The next generated backend should replace the giant generated q_proj weight
-case statement with memory-style storage, then rerun calibrated row synthesis.
+The current `memory_array` storage mode works for simulation/lint but still does
+not make calibrated row synthesis practical. The next generated backend should
+use synchronous ROM/read-latency storage and update qlinear scheduling to consume
+weights one cycle after issuing an address.
