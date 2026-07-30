@@ -177,7 +177,8 @@ to become a mapped or memory-preserved ROM backend before synthesis is
 practical. The current `readmemh_sync` target is correct for simulation/lint,
 and the calibrated-row aggregate validates that Yosys preserves the q_proj ROM
 as a `$mem_v2` cell under `memory -nomap`, but generic Yosys synthesis still
-does not complete in a practical time.
+does not complete in a practical time. The same aggregate also runs an ECP5
+mapping check through `coarse:map_ffram` and validates one `DP16KD` block RAM.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

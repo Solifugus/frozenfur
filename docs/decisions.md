@@ -368,6 +368,8 @@ Decision:
   multipliers
 - the calibrated-row aggregate now includes a Yosys `memory -nomap` check that
   validates the q_proj ROM remains as a `$mem_v2` cell
+- the calibrated-row aggregate now includes an ECP5 `coarse:map_ffram` check
+  that validates the q_proj ROM maps to one `DP16KD` block RAM
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is target synthesis mapping: map the preserved q_proj
-  memory explicitly before expanding calibrated rows
+- next backend issue is calibrated row expansion while keeping ROM preservation
+  and ECP5 memory mapping stable

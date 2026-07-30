@@ -193,6 +193,7 @@ delta: [-1]
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell
-under `memory -nomap`, but it still does not make generic calibrated-row
-synthesis practical. The next generated backend should map q_proj weight memory
-to a target primitive explicitly.
+under `memory -nomap` and maps it to one ECP5 `DP16KD` block RAM through
+`coarse:map_ffram`, but it still does not make generic calibrated-row synthesis
+practical. The next generated backend should expand calibrated output rows while
+keeping those memory checks stable.

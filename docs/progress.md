@@ -110,6 +110,9 @@ Result:
 - A calibrated-row memory-preservation check was added. It runs Yosys through
   `memory -nomap`, emits JSON stats, and validates that the generated q_proj ROM
   remains as a `$mem_v2` cell in `block_slice_generated`.
+- An ECP5 memory-mapping check was added. It runs `synth_ecp5` through
+  `coarse:map_ffram`, emits JSON stats, and validates that the generated q_proj
+  ROM maps to one `DP16KD` block RAM.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -499,13 +502,14 @@ bridge schedule: serialized fixed-point requantizer
 simulation: PASS
 lint: PASS
 memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
+ECP5 memory mapping check: PASS, top has 1 DP16KD cell
 synthesis: interrupted; current generic Yosys flow still flattens or overworks memory
 ```
 
 ## Next Action
 
-Map the preserved q_proj memory to a target-specific memory primitive or backend
-flow instead of lowering it into generic logic.
+Expand the calibrated q_proj target from one row toward a larger row group while
+keeping the ROM-backed, ECP5-mapped weight memory checks in the aggregate.
 
 Target output:
 
@@ -515,8 +519,8 @@ q_proj memory-preserving synthesis backend
     -> keep calibrated bridge/requantizer settings
     -> keep qlinear_sync_engine and readmemh_sync storage
     -> keep the Yosys memory-preserving check
-    -> add explicit memory primitive mapping for the target FPGA/backend
-    -> then expand from 1 output row toward 64 calibrated output rows
+    -> keep the ECP5 DP16KD mapping check
+    -> expand from 1 output row toward 64 calibrated output rows
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace

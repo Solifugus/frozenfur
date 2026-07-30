@@ -363,11 +363,13 @@ Current result:
 - generated block slice now serializes the RMSNorm-to-qlinear bridge
 - calibrated row now has a fast Yosys `memory -nomap` check proving the q_proj
   ROM remains as a `$mem_v2` cell
+- calibrated row now has a fast ECP5 memory-mapping check proving the q_proj ROM
+  maps to one `DP16KD` block RAM
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, map the preserved q_proj memory to a target FPGA/backend primitive before
-expanding calibrated output rows.
+Next, expand calibrated output rows while keeping the memory-preservation and
+ECP5 `DP16KD` mapping checks in the aggregate.
 
 ### M5: Tiny End-to-End Transformer
 
