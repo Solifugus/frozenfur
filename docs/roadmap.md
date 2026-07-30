@@ -374,11 +374,18 @@ Current result:
 - 64-row q_proj, k_proj, and v_proj aggregates pass validation, simulation,
   lint, generic memory preservation, and ECP5 `DP16KD` mapping with
   projection-specific qlinear settings
+- added `scripts/export_qkv_slice.py`
+- added `scripts/validate_qkv_slice.py`
+- added `make smollm2-block-qkv-all`
+- scheduled QKV generation now reuses one attn_norm/bridge stage, runs q_proj,
+  k_proj, and v_proj sequentially with separate synchronous ROMs, validates 192
+  concatenated q/k/v outputs, preserves three `$mem_v2` memories, and maps to
+  forty-eight ECP5 `DP16KD` block RAMs
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, compose q_proj, k_proj, and v_proj into one scheduled QKV projection
-slice.
+Next, add the RoPE/KV-cache boundary and the first minimal attention-side
+continuation after QKV.
 
 ### M5: Tiny End-to-End Transformer
 

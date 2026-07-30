@@ -187,6 +187,20 @@ and it validates sixteen ECP5 `DP16KD` block RAMs. Smaller smoke runs can set
 `SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD`. The exporter also accepts
 `--projection q_proj|k_proj|v_proj`.
 
+Run the scheduled QKV projection slice:
+
+```bash
+make smollm2-block-qkv-all
+```
+
+This emits `generated/smollm2_block_qkv/qkv_slice_ir.json`,
+`qkv_slice_artifact.json`, `qkv_slice_generated.sv`, and
+`tb_qkv_slice_generated.sv`. It reuses one `attn_norm` and bridge stage, then
+runs q_proj, k_proj, and v_proj sequentially with separate synchronous ROMs and
+projection-specific qlinear requantizer settings. The target validates 192
+concatenated q/k/v int8 outputs, passes simulation and lint, preserves three
+Yosys `$mem_v2` memories, and maps to forty-eight ECP5 `DP16KD` block RAMs.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

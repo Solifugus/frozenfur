@@ -378,5 +378,23 @@ Decision:
 - generated projection slices now accept q_proj, k_proj, and v_proj with
   projection-specific qlinear requantizer settings
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is composing q/k/v projection schedules behind one shared
-  attn_norm/bridge stage
+
+## 2026-07-30: QKV Projection Is A Scheduled Shared-Norm Slice
+
+The first attention-input composition runs q_proj, k_proj, and v_proj behind one
+shared attn_norm/bridge stage instead of generating three independent
+normalization passes.
+
+Decision:
+
+- represent QKV as one scheduled generated slice, not as one monolithic parallel
+  datapath
+- keep q_proj, k_proj, and v_proj as separate synchronous ROM-backed projection
+  schedules with projection-specific qlinear requantizer settings
+- concatenate q/k/v outputs in the generated verification contract
+- preserve the one-chip placement metadata now so a later scheduler can place
+  the QKV producer and attention consumer on one chip or across chips
+- validate memory structure with both generic `$mem_v2` preservation and ECP5
+  `DP16KD` mapping checks
+- next backend issue is the RoPE/KV-cache boundary and minimal attention-side
+  continuation after QKV

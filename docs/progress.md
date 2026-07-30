@@ -2,34 +2,21 @@
 
 ## Current Status
 
-The project has a working local open-source HDL flow, a first verified
-frozen-inference RTL primitive, a reusable qlinear engine, and a generated
-RTL/testbench flow for a real SmolLM2 checkpoint tensor slice. The generated
-linear flow now emits and validates a first canonical linear IR artifact, and
-the backend renderer consumes that IR as its shape/numeric/backend contract. A
-first fixed-point RMSNorm approximation primitive is implemented and verified,
-a serialized RMSNorm baseline is implemented and verified, and the generated
-SmolLM2 RMSNorm scale-slice flow now has schedule-selectable backends. Generated
-op IRs now include a default single-chip `device_topology` and `placement`
-scaffold so one-chip and future multi-chip flows share the same contract. The
-first tiny generated composition, RMSNorm feeding qlinear, is implemented and
-verified. A first canonical graph IR skeleton is emitted and validated for that
-composition, including block partition metadata and local edge transport fields.
-A two-block graph partition example is also generated and validated, with a
-packetized hidden-state edge from `chip0` to `chip1`. A plan-only SmolLM2
-transformer-block graph is generated and validated before any full-block RTL is
-generated. A Python reference trace for that planned block is now generated from
-real SmolLM2 layer-0 tensors and validated against the plan checkpoint list. The
-first plan-driven generated block RTL slice, `attn_norm -> q_proj`, is
-implemented as a 4-input x 3-output dimension-sliced smoke test and passes
-validation, simulation, lint, and synthesis. A full-input single-row
-`attn_norm -> q_proj` generated path now runs all 576 hidden elements through
-the same engines and passes simulation, lint, and synthesis, exposing the next
-quantization-calibration issue against the Python trace. A q_proj calibration
-report now evaluates simple and fixed-point activation/weight/requantization
-candidates against the trace checkpoint across 64 rows. A calibrated full-input
-single-row target now uses a fixed-point RMSNorm bridge plus qlinear output
-requantizer and simulates within row-0 q8 tolerance.
+The project has a working local open-source HDL flow, a verified
+frozen-inference RTL primitive, reusable qlinear/RMSNorm engines, and generated
+RTL/testbench flows for real SmolLM2 checkpoint tensor slices. Generated op IRs
+include a default single-chip `device_topology` and `placement` scaffold so
+one-chip and future multi-chip flows share the same contract. A first canonical
+graph IR skeleton is emitted and validated for generated composition, including
+block partition metadata and local edge transport fields. A two-block graph
+partition example is also generated and validated, with a packetized
+hidden-state edge from `chip0` to `chip1`. A plan-only SmolLM2
+transformer-block graph is generated and validated before full-block RTL, and a
+Python reference trace for that planned block is generated from real SmolLM2
+layer-0 tensors. The attention-input side now has calibrated q_proj/k_proj/v_proj
+projection slices and a composed scheduled QKV slice that reuses one
+attn_norm/bridge stage, runs three projection ROM schedules, and passes
+validation, simulation, lint, memory-preservation, and ECP5 block-RAM mapping.
 
 Current runnable checks:
 
@@ -55,12 +42,13 @@ make smollm2-block-v-calibration-all
 make smollm2-block-calibrated-rows-all
 make smollm2-block-calibrated-k-rows-all
 make smollm2-block-calibrated-v-rows-all
+make smollm2-block-qkv-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all'
 ```
 
 Result:
@@ -123,6 +111,11 @@ Result:
   The 64-row q_proj/k_proj/v_proj targets all pass validation, simulation, lint,
   generic memory preservation, and ECP5 memory mapping with projection-specific
   qlinear requantizer settings.
+- A scheduled QKV projection slice now reuses one attn_norm/bridge stage, then
+  runs q_proj, k_proj, and v_proj sequentially with separate synchronous ROMs.
+  It validates 192 concatenated q/k/v int8 outputs, passes simulation and
+  Verilator lint, preserves three `$mem_v2` memories under Yosys
+  `memory -nomap`, and maps to forty-eight ECP5 `DP16KD` block RAMs.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -547,18 +540,19 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Compose q_proj, k_proj, and v_proj into one scheduled QKV attention-input slice
-using the projection-specific calibration settings.
+Add the next attention-side scheduled slice after QKV: RoPE application and the
+minimal single-token attention data path boundary.
 
 Target output:
 
 ```text
-scheduled QKV projection slice
+scheduled attention-input continuation
     -> consume block_graph_plan.json and block_trace.json
-    -> reuse one attn_norm/bridge stage
-    -> run q_proj, k_proj, and v_proj schedules with separate weight ROMs
-    -> keep per-projection qlinear requantizer settings
-    -> verify q/k/v outputs against their generated reference vectors
+    -> consume generated q/k/v int8 vectors
+    -> apply the layer-0 rotary embedding contract to q and k
+    -> define the KV-cache/write interface even if the first sim is one token
+    -> keep placement/transport metadata on the new boundary
+    -> verify against the trace checkpoint before expanding to full attention
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -586,7 +580,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all'
    ```
 
 4. Continue from the "Next Action" section above.

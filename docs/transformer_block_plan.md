@@ -188,6 +188,32 @@ trace q_proj q8: [-58]
 delta: [-2]
 ```
 
+The calibrated projection backend now also composes q_proj, k_proj, and v_proj
+behind one shared attention normalization stage:
+
+```bash
+make smollm2-block-qkv-all
+```
+
+Current QKV result:
+
+```text
+slice: 576 inputs x 64 q rows x 64 k rows x 64 v rows
+shared RMSNorm bridge: mul=2, shift=0
+q_proj qlinear requantizer: mul=311, shift=17
+k_proj qlinear requantizer: mul=275, shift=17
+v_proj qlinear requantizer: mul=677, shift=18
+expected first 24: [-60, -77, -51, -27, 41, -55, 56, 50, 21, 38, 0, -29, 13, -22, 15, -3, -6, -14, -28, 0, 27, -45, -53, 0]
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, top has 3 $mem_v2 cells
+ECP5 memory mapping check: PASS, top has 48 DP16KD cells
+```
+
+The next implementation step is the RoPE/KV-cache boundary and a minimal
+attention-side continuation after QKV. Keep it scheduled and trace-checked; do
+not jump directly to a full transformer block.
+
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell

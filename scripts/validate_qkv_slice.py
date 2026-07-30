@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Validate generated QKV slice artifact structure."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(message)
+
+
+def validate(out_dir: Path) -> None:
+    artifact = json.loads((out_dir / "qkv_slice_artifact.json").read_text())
+    ir = json.loads((out_dir / "qkv_slice_ir.json").read_text())
+    require(ir["ir_version"] == 1, "unsupported QKV IR version")
+    require(ir["op"] == "qkv_slice", "unexpected QKV op")
+    require(artifact["nodes"] == ["attn_norm", "q_proj", "k_proj", "v_proj"], "unexpected QKV nodes")
+    require(ir["source"]["nodes"] == artifact["nodes"], "source node mismatch")
+    rows = artifact["slice"]["rows_per_projection"]
+    in_dim = artifact["slice"]["in_dim"]
+    output_dim = artifact["slice"]["output_dim"]
+    require(rows > 0, "rows per projection must be positive")
+    require(output_dim == rows * 3, "QKV output dim mismatch")
+    require(ir["shape"]["input_dim"] == in_dim, "input dim mismatch")
+    require(ir["shape"]["rows_per_projection"] == rows, "row count mismatch")
+    require(ir["shape"]["output_dim"] == output_dim, "output dim mismatch")
+    require(ir["backend"]["rms_engine"] == "rtl/rmsnorm_serial_engine.sv", "unexpected RMS backend")
+    require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_sync_engine.sv", "unexpected qlinear backend")
+    require(ir["backend"]["qlinear_weight_storage"] == "readmemh_sync", "unexpected weight storage")
+
+    vec = artifact["test_vectors"][0]
+    require(len(vec["input"]) == in_dim, "input vector length mismatch")
+    require(len(vec["rmsnorm_expected"]) == in_dim, "RMSNorm expected length mismatch")
+    require(len(vec["bridge_expected"]) == in_dim, "bridge expected length mismatch")
+    require(len(vec["q_expected"]) == rows, "q expected length mismatch")
+    require(len(vec["k_expected"]) == rows, "k expected length mismatch")
+    require(len(vec["v_expected"]) == rows, "v expected length mismatch")
+    require(len(vec["expected"]) == output_dim, "combined expected length mismatch")
+    require(vec["expected"] == vec["q_expected"] + vec["k_expected"] + vec["v_expected"], "combined expected ordering mismatch")
+    require(len(artifact["weights"]["attn_norm_q16"]) == in_dim, "RMS weight length mismatch")
+    for projection in ["q_proj", "k_proj", "v_proj"]:
+        weights = artifact["weights"][projection]
+        require(len(weights) == rows, f"{projection} row count mismatch")
+        require(all(len(row) == in_dim for row in weights), f"{projection} column count mismatch")
+        require(projection in artifact["numeric"]["projections"], f"{projection} numeric settings missing")
+        mem_path = artifact["numeric"]["projections"][projection]["weight_mem_path"]
+        require(Path(mem_path).exists(), f"{projection} weight memory file missing: {mem_path}")
+    print(f"validated {out_dir / 'qkv_slice_ir.json'}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("out_dir", type=Path)
+    args = parser.parse_args()
+    validate(args.out_dir)
+
+
+if __name__ == "__main__":
+    main()

@@ -18,6 +18,7 @@ SMOLLM2_BLOCK_PLAN_GEN := generated/smollm2_block_plan
 SMOLLM2_BLOCK_TRACE_GEN := generated/smollm2_block_trace
 SMOLLM2_BLOCK_SLICE_GEN := generated/smollm2_block_slice
 SMOLLM2_BLOCK_FULL_ROW_GEN := generated/smollm2_block_full_row
+SMOLLM2_BLOCK_QKV_GEN := generated/smollm2_block_qkv
 SMOLLM2_BLOCK_CALIBRATED_ROW_GEN := generated/smollm2_block_calibrated_row
 SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN := generated/smollm2_block_calibrated_rows4
 SMOLLM2_BLOCK_CALIBRATED_ROWS ?= 64
@@ -37,7 +38,7 @@ SMOLLM2_BLOCK_K_CALIBRATION_GEN := generated/smollm2_block_k_calibration
 SMOLLM2_BLOCK_V_CALIBRATION_GEN := generated/smollm2_block_v_calibration
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
-.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory smollm2-block-calibrated-rows-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all clean
+.PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-qkv validate-smollm2-block-qkv sim-smollm2-block-qkv lint-smollm2-block-qkv check-smollm2-block-qkv-memory check-smollm2-block-qkv-ecp5-memory smollm2-block-qkv-all export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory smollm2-block-calibrated-rows-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all clean
 
 all: sim lint synth
 
@@ -62,6 +63,8 @@ smollm2-block-trace-all: export-smollm2-block-plan export-smollm2-block-trace va
 smollm2-block-slice-all: export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice
 
 smollm2-block-full-row-all: export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row
+
+smollm2-block-qkv-all: export-smollm2-block-qkv validate-smollm2-block-qkv sim-smollm2-block-qkv lint-smollm2-block-qkv check-smollm2-block-qkv-memory check-smollm2-block-qkv-ecp5-memory
 
 smollm2-block-calibrated-row-all:
 	$(MAKE) smollm2-block-calibrated-rows-all SMOLLM2_BLOCK_CALIBRATED_PROJECTION=q_proj SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
@@ -293,6 +296,44 @@ lint-smollm2-block-full-row: export-smollm2-block-full-row
 synth-smollm2-block-full-row: $(BUILD) export-smollm2-block-full-row
 	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(ENGINE_RTL) $(SMOLLM2_BLOCK_FULL_ROW_GEN)/block_slice_generated.sv; synth -noabc -top block_slice_generated; stat" \
 		-l $(BUILD)/smollm2_block_full_row_yosys.log
+
+export-smollm2-block-qkv: export-smollm2-block-trace
+	$(PYTHON) scripts/export_qkv_slice.py \
+		--model-dir models/SmolLM2-135M \
+		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_QKV_GEN) \
+		--rows 64
+
+validate-smollm2-block-qkv: export-smollm2-block-qkv
+	$(PYTHON) scripts/validate_qkv_slice.py $(SMOLLM2_BLOCK_QKV_GEN)
+
+sim-smollm2-block-qkv: $(BUILD) export-smollm2-block-qkv
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_qkv_sim \
+		$(SMOLLM2_BLOCK_QKV_GEN)/tb_qkv_slice_generated.sv $(SMOLLM2_BLOCK_QKV_GEN)/qkv_slice_generated.sv \
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(SYNC_ENGINE_RTL)
+	vvp $(BUILD)/smollm2_block_qkv_sim
+
+lint-smollm2-block-qkv: export-smollm2-block-qkv
+	verilator --lint-only --timing -Wall --top-module tb_qkv_slice_generated \
+		$(RMSNORM_SERIAL_ENGINE_RTL) $(SYNC_ENGINE_RTL) \
+		$(SMOLLM2_BLOCK_QKV_GEN)/qkv_slice_generated.sv $(SMOLLM2_BLOCK_QKV_GEN)/tb_qkv_slice_generated.sv
+
+check-smollm2-block-qkv-memory: $(BUILD) export-smollm2-block-qkv
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_QKV_GEN)/qkv_slice_generated.sv; hierarchy -top qkv_slice_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/smollm2_block_qkv_memory_nomap_stat.json stat -json" \
+		-l $(BUILD)/smollm2_block_qkv_memory_nomap.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_qkv_memory_nomap_stat.json \
+		--top qkv_slice_generated \
+		--cell-type '$$mem_v2' \
+		--min-count 3
+
+check-smollm2-block-qkv-ecp5-memory: $(BUILD) export-smollm2-block-qkv
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_QKV_GEN)/qkv_slice_generated.sv; synth_ecp5 -top qkv_slice_generated -run coarse:map_ffram; tee -q -o $(BUILD)/smollm2_block_qkv_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/smollm2_block_qkv_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_qkv_ecp5_memory_stat.json \
+		--top qkv_slice_generated \
+		--cell-type DP16KD \
+		--min-count 48
 
 export-smollm2-block-calibrated-rows: export-smollm2-block-trace
 	$(PYTHON) scripts/export_block_slice.py \
