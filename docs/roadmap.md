@@ -361,11 +361,13 @@ Current result:
 - calibrated row now supports `readmemh_sync` q_proj storage and registered
   weight reads
 - generated block slice now serializes the RMSNorm-to-qlinear bridge
+- calibrated row now has a fast Yosys `memory -nomap` check proving the q_proj
+  ROM remains as a `$mem_v2` cell
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, make synthesis preserve/map q_proj weight memory before expanding
-calibrated output rows.
+Next, map the preserved q_proj memory to a target FPGA/backend primitive before
+expanding calibrated output rows.
 
 ### M5: Tiny End-to-End Transformer
 

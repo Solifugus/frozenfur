@@ -366,6 +366,8 @@ Decision:
   ROM timing contract for simulation/lint
 - generated bridge scaling is serialized to avoid 576 parallel bridge
   multipliers
+- the calibrated-row aggregate now includes a Yosys `memory -nomap` check that
+  validates the q_proj ROM remains as a `$mem_v2` cell
 - do not make calibrated full-row synthesis a normal aggregate target yet
-- next backend issue is synthesis mapping: preserve or map q_proj weight memory
-  explicitly before expanding calibrated rows
+- next backend issue is target synthesis mapping: map the preserved q_proj
+  memory explicitly before expanding calibrated rows

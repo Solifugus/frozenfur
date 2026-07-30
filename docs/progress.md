@@ -107,6 +107,9 @@ Result:
   of 576 parallel multipliers. This passes validation, simulation, and lint, but
   generic `synth -noabc` still does not complete in a practical time; the next
   synthesis step needs a memory-preserving Yosys flow or mapped memory primitive.
+- A calibrated-row memory-preservation check was added. It runs Yosys through
+  `memory -nomap`, emits JSON stats, and validates that the generated q_proj ROM
+  remains as a `$mem_v2` cell in `block_slice_generated`.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -495,13 +498,14 @@ sync storage: readmemh_sync
 bridge schedule: serialized fixed-point requantizer
 simulation: PASS
 lint: PASS
+memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
 synthesis: interrupted; current generic Yosys flow still flattens or overworks memory
 ```
 
 ## Next Action
 
-Make calibrated-row synthesis preserve or map the q_proj weight memory instead
-of lowering it into generic logic.
+Map the preserved q_proj memory to a target-specific memory primitive or backend
+flow instead of lowering it into generic logic.
 
 Target output:
 
@@ -510,8 +514,8 @@ q_proj memory-preserving synthesis backend
     -> consume block_graph_plan.json and block_trace.json
     -> keep calibrated bridge/requantizer settings
     -> keep qlinear_sync_engine and readmemh_sync storage
-    -> add a Yosys memory-preserving check or explicit memory primitive mapping
-    -> rerun calibrated 576-input row synthesis
+    -> keep the Yosys memory-preserving check
+    -> add explicit memory primitive mapping for the target FPGA/backend
     -> then expand from 1 output row toward 64 calibrated output rows
 ```
 
