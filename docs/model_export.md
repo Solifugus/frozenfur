@@ -201,6 +201,21 @@ projection-specific qlinear requantizer settings. The target validates 192
 concatenated q/k/v int8 outputs, passes simulation and lint, preserves three
 Yosys `$mem_v2` memories, and maps to forty-eight ECP5 `DP16KD` block RAMs.
 
+Run the first post-QKV attention-input boundary:
+
+```bash
+make smollm2-block-attention-input-all
+```
+
+This emits `generated/smollm2_block_attention_input/attention_input_slice_ir.json`,
+`attention_input_slice_artifact.json`, `attention_input_slice_generated.sv`, and
+`tb_attention_input_slice_generated.sv`. For the current one-token,
+position-zero trace, RoPE is identity and the first-head attention output
+forwards v_cache. The target validates 256 concatenated
+q_rope/k_cache/v_cache/attention int8 outputs, checks the KV-cache write pulse,
+passes simulation and lint, preserves the inherited three `$mem_v2` memories,
+and maps the inherited QKV ROMs to forty-eight ECP5 `DP16KD` block RAMs.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

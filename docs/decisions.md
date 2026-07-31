@@ -398,3 +398,22 @@ Decision:
   `DP16KD` mapping checks
 - next backend issue is the RoPE/KV-cache boundary and minimal attention-side
   continuation after QKV
+
+## 2026-07-30: First RoPE/KV-Cache Boundary Uses Position-Zero Identity
+
+The first post-QKV generated slice uses the current reference trace contract:
+one token at position 0. Under that contract, RoPE is identity and
+single-token grouped attention forwards the current value head.
+
+Decision:
+
+- make RoPE and KV-cache explicit generated nodes even while RoPE is identity
+- expose a KV-cache write-valid pulse and position field in RTL
+- verify q_rope, k_cache, v_cache, and first-head attention as one concatenated
+  output contract
+- keep QKV as an instantiated producer instead of duplicating projection RTL in
+  the attention-input wrapper
+- use hierarchical Yosys memory validation for generated wrappers around
+  parameterized submodules
+- next backend issue is expanding from the first 64-row head slice to the full
+  grouped-attention shape before generating o_proj

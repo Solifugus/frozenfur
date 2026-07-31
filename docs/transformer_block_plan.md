@@ -214,6 +214,29 @@ The next implementation step is the RoPE/KV-cache boundary and a minimal
 attention-side continuation after QKV. Keep it scheduled and trace-checked; do
 not jump directly to a full transformer block.
 
+That first attention-input continuation is now:
+
+```bash
+make smollm2-block-attention-input-all
+```
+
+Current attention-input result:
+
+```text
+slice: 576 inputs x 64 q_rope rows x 64 k_cache rows x 64 v_cache rows x 64 attention rows
+RoPE contract: identity_at_position_0
+KV-cache contract: single_token_write at position 0
+attention contract: first-head single-token v_cache forward
+expected first 24: [-60, -77, -51, -27, 41, -55, 56, 50, 21, 38, 0, -29, 13, -22, 15, -3, -6, -14, -28, 0, 27, -45, -53, 0]
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 3 $mem_v2 cells
+ECP5 memory mapping check: PASS, design has a module with 48 DP16KD cells
+```
+
+The next implementation step is to expand this from one 64-row head slice to
+the full grouped-attention output shape before adding o_proj.
+
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell
@@ -224,5 +247,3 @@ practical. The calibrated q_proj target is now row-parameterized and defaults to
 and it maps q_proj weights to sixteen ECP5 `DP16KD` block RAMs. The same
 projection backend now generates k_proj and v_proj 64-row slices with their own
 qlinear requantizer settings and maps each to sixteen ECP5 `DP16KD` block RAMs.
-The next generated backend should compose q/k/v behind one shared
-attn_norm/bridge stage.

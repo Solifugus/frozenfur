@@ -381,11 +381,19 @@ Current result:
   k_proj, and v_proj sequentially with separate synchronous ROMs, validates 192
   concatenated q/k/v outputs, preserves three `$mem_v2` memories, and maps to
   forty-eight ECP5 `DP16KD` block RAMs
+- added `scripts/export_attention_input_slice.py`
+- added `scripts/validate_attention_input_slice.py`
+- added `make smollm2-block-attention-input-all`
+- first attention-input continuation wraps QKV, applies the token-position-0
+  identity RoPE contract, exposes a single-token KV-cache write pulse/position,
+  forwards v_cache for the first-head single-token attention result, validates
+  256 concatenated outputs, preserves three `$mem_v2` memories, and maps the
+  inherited QKV ROMs to forty-eight ECP5 `DP16KD` block RAMs
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, add the RoPE/KV-cache boundary and the first minimal attention-side
-continuation after QKV.
+Next, expand from the first 64-row head slice toward the full grouped-attention
+shape before adding o_proj.
 
 ### M5: Tiny End-to-End Transformer
 
