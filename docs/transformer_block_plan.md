@@ -342,8 +342,26 @@ trace within abs <= 2: 562/576
 ECP5 memory mapping: 144 DP16KD
 ```
 
-The next implementation step is to improve the full-width `o_proj` calibration
-before wiring the attention residual add.
+Full-width `o_proj` calibration report:
+
+```bash
+make smollm2-block-o-proj-calibration-all
+```
+
+Current result:
+
+```text
+current global mean abs q8 delta: 0.8715277777777778
+current global max q8 delta: 12
+current global within abs <= 2: 562/576
+per-row mean abs q8 delta: 0.08506944444444445
+per-row max q8 delta: 2
+per-row within abs <= 2: 576/576
+unique per-row requantizers: 23
+```
+
+The next implementation step is to apply the per-row `o_proj` requantizer table
+in generated RTL before wiring the attention residual add.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

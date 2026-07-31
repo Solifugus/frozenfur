@@ -278,6 +278,17 @@ maps to 32 ECP5 `DP16KD` block RAMs. The full 576-row target maps to 144
 requantizer `mul=1629, shift=18` leaves max q8 delta 12, so full-width
 calibration should be improved before the attention residual add.
 
+Run the full-width `o_proj` calibration report:
+
+```bash
+make smollm2-block-o-proj-calibration-all
+```
+
+This emits `generated/smollm2_block_o_proj_calibration/o_proj_calibration.json`.
+Per-row fixed-point requantization improves the full-width comparison to max q8
+delta 2, mean abs delta 0.08506944444444445, and 576/576 rows within abs <= 2.
+The next hardware step is to apply that per-row table in generated RTL.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

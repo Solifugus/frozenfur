@@ -510,3 +510,18 @@ Decision:
   output requantizer `mul=1629, shift=18` leaves max q8 error 12
 - next improve full-width `o_proj` calibration, likely with grouped or per-row
   calibration metadata, before adding `attn_residual`
+
+## 2026-07-31: Full o_proj Needs Per-Row Requantization
+
+The full-width `o_proj` calibration report shows that a single global output
+scale is the remaining problem.
+
+Decision:
+
+- keep the global full-width target as a shape/scheduling/memory check
+- apply per-row fixed-point output requantization next, because the report
+  improves max q8 error from 12 to 2 and brings all 576 rows within abs <= 2
+- store the per-row scale table as generated calibration metadata first; then
+  decide whether RTL should implement it as small ROMs or grouped scale tables
+- track scale-table size explicitly because this is a real hardware cost, even
+  though the current table has only 23 unique `(multiplier, shift)` pairs
