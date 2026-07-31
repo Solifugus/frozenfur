@@ -24,7 +24,7 @@ generates 64 q rows plus all 192 k/v rows and routes all 3 value heads into the
 simulation, lint, memory-preservation, and ECP5 block-RAM mapping. The first
 64-row `o_proj` slice now consumes the calibrated attention vector and also
 passes validation, simulation, lint, memory-preservation, and ECP5 block-RAM
-mapping.
+mapping. The `o_proj` path now also has 128-row and full-576-row shape targets.
 
 Current runnable checks:
 
@@ -57,12 +57,14 @@ make smollm2-block-attention-full-all
 make smollm2-block-attention-kvfull-all
 make smollm2-block-attention-calibration-all
 make smollm2-block-o-proj-all
+make smollm2-block-o-proj-rows128-all
+make smollm2-block-o-proj-full-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all'
 ```
 
 Result:
@@ -166,6 +168,15 @@ Result:
   simulation and lint, preserves one `$mem_v2` memory, maps to 16 ECP5
   `DP16KD` block RAMs, and is trace-close with mean abs q8 error 0.515625,
   max abs error 2, and 64/64 rows within abs <= 2.
+- The 128-row `o_proj` target keeps the same `mul=291, shift=17` calibration,
+  passes sim/lint/memory checks, maps to 32 ECP5 `DP16KD` block RAMs, and stays
+  trace-close with mean abs q8 error 0.546875, max abs error 2, and 128/128 rows
+  within abs <= 2.
+- The full 576-row `o_proj` shape target passes validation, simulation, lint,
+  memory preservation, and ECP5 memory mapping with 144 `DP16KD` block RAMs.
+  Its global calibration changes to `mul=1629, shift=18`; it is structurally
+  correct but not trace-tight yet: mean abs q8 error 0.8715277777777778, max
+  abs error 12, and 562/576 rows within abs <= 2.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -629,8 +640,8 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Extend the `o_proj` path beyond the first 64 rows and prepare the attention
-residual add.
+Improve full-width `o_proj` calibration before wiring the attention residual
+add.
 
 Target output:
 
@@ -639,8 +650,8 @@ o_proj checkpoint
     -> consume block_graph_plan.json and block_trace.json
     -> use generated q=64/k=192/v=192 KV-full attention artifact
     -> consume calibrated 576-row attention vector
-    -> generate more o_proj rows with qlinear requantizer mul=291, shift=17
-    -> keep trace tolerance at abs <= 2 before wiring attn_residual
+    -> full o_proj shape target passes sim/lint/memory checks
+    -> improve full-width o_proj max q8 error from 12 before attn_residual
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -668,7 +679,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all'
    ```
 
 4. Continue from the "Next Action" section above.

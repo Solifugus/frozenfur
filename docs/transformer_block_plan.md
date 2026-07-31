@@ -317,8 +317,33 @@ trace within abs <= 2: 64/64
 ECP5 memory mapping: 16 DP16KD
 ```
 
-The next implementation step is to extend `o_proj` beyond 64 rows and then wire
-the attention residual add.
+The 128-row and full-width targets are also available:
+
+```bash
+make smollm2-block-o-proj-rows128-all
+make smollm2-block-o-proj-full-all
+```
+
+Current extended results:
+
+```text
+o_proj rows: 128
+qlinear requantizer: mul=291, shift=17
+trace mean abs q8 delta: 0.546875
+trace max q8 delta: 2
+trace within abs <= 2: 128/128
+ECP5 memory mapping: 32 DP16KD
+
+o_proj rows: 576
+qlinear requantizer: mul=1629, shift=18
+trace mean abs q8 delta: 0.8715277777777778
+trace max q8 delta: 12
+trace within abs <= 2: 562/576
+ECP5 memory mapping: 144 DP16KD
+```
+
+The next implementation step is to improve the full-width `o_proj` calibration
+before wiring the attention residual add.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

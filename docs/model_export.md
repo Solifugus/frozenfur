@@ -265,6 +265,19 @@ RTL/testbench files. The 64-row slice uses qlinear output requantizer
 `mul=291, shift=17`, reaches max q8 delta 2 and mean abs delta 0.515625 against
 the trace `o_proj` checkpoint, and maps its ROM to 16 ECP5 `DP16KD` block RAMs.
 
+Run larger `o_proj` shape targets:
+
+```bash
+make smollm2-block-o-proj-rows128-all
+make smollm2-block-o-proj-full-all
+```
+
+The 128-row target keeps `mul=291, shift=17`, stays within max q8 delta 2, and
+maps to 32 ECP5 `DP16KD` block RAMs. The full 576-row target maps to 144
+`DP16KD` block RAMs and passes sim/lint/memory checks, but its global
+requantizer `mul=1629, shift=18` leaves max q8 delta 12, so full-width
+calibration should be improved before the attention residual add.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

@@ -496,3 +496,17 @@ Decision:
   trace checkpoint; the first slice uses `mul=291, shift=17`
 - treat the 64-row result as good enough to extend: mean abs q8 error 0.515625,
   max q8 error 2, and 64/64 rows within abs <= 2
+
+## 2026-07-31: Keep Full o_proj as Shape Target Until Calibrated
+
+The generated `o_proj` path now reaches full hidden width.
+
+Decision:
+
+- keep 64-row and 128-row targets as trace-tight calibration checkpoints
+- add a full 576-row target to prove shape, scheduling, simulation, lint, and
+  memory mapping
+- do not treat the full target as ready for attention residual yet: its global
+  output requantizer `mul=1629, shift=18` leaves max q8 error 12
+- next improve full-width `o_proj` calibration, likely with grouped or per-row
+  calibration metadata, before adding `attn_residual`

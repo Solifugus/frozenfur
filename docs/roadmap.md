@@ -414,10 +414,15 @@ Current result:
   by the calibrated attention vector; it uses qlinear output requantizer
   `mul=291, shift=17`, passes sim/lint/memory checks, maps to 16 ECP5 `DP16KD`
   block RAMs, and reaches mean abs q8 error 0.515625 with max error 2
+- added `make smollm2-block-o-proj-rows128-all`; it keeps `mul=291, shift=17`,
+  maps to 32 ECP5 `DP16KD`, and remains trace-close with max q8 error 2
+- added `make smollm2-block-o-proj-full-all`; the full 576-row shape passes
+  sim/lint/memory checks and maps to 144 ECP5 `DP16KD`, but its global
+  calibration `mul=1629, shift=18` leaves max q8 error 12
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, extend `o_proj` beyond the first 64 rows, then wire the attention residual
+Next, improve full-width `o_proj` calibration, then wire the attention residual
 add.
 
 ### M5: Tiny End-to-End Transformer
