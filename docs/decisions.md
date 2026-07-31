@@ -417,3 +417,20 @@ Decision:
   parameterized submodules
 - next backend issue is expanding from the first 64-row head slice to the full
   grouped-attention shape before generating o_proj
+
+## 2026-07-30: Full Attention Shape Can Precede Full KV Coverage
+
+The first 576-row attention-output target deliberately keeps the QKV producer at
+one 64-row head slice. It repeats that generated value head across the full
+attention output shape under the current single-token grouped-attention
+contract.
+
+Decision:
+
+- separate "full output shape" from "full KV-head coverage"
+- use `attention_rows` as an explicit generated artifact/IR field
+- keep the first full-shape target memory-equivalent to the 64-row QKV producer
+- do not claim trace attention checkpoint parity until k_proj/v_proj cover all
+  192 KV rows
+- next backend issue is generating all 3 KV heads and routing them through the
+  grouped-attention repeat pattern

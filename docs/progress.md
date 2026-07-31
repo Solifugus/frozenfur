@@ -16,8 +16,11 @@ Python reference trace for that planned block is generated from real SmolLM2
 layer-0 tensors. The attention-input side now has calibrated q_proj/k_proj/v_proj
 projection slices, a composed scheduled QKV slice that reuses one
 attn_norm/bridge stage, and a generated RoPE/KV-cache/single-token attention
-boundary for the first 64-row head slice. These generated targets pass
-validation, simulation, lint, memory-preservation, and ECP5 block-RAM mapping.
+boundary. The attention boundary now supports both the first 64-row head slice
+and a 576-row attention-output shape target that repeats the generated value
+head under the token-position-0 grouped-attention contract. These generated
+targets pass validation, simulation, lint, memory-preservation, and ECP5
+block-RAM mapping.
 
 Current runnable checks:
 
@@ -45,12 +48,13 @@ make smollm2-block-calibrated-k-rows-all
 make smollm2-block-calibrated-v-rows-all
 make smollm2-block-qkv-all
 make smollm2-block-attention-input-all
+make smollm2-block-attention-full-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-attention-input-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-attention-input-all smollm2-block-attention-full-all'
 ```
 
 Result:
@@ -124,6 +128,12 @@ Result:
   and position, passes simulation and Verilator lint, preserves the inherited
   three `$mem_v2` memories, and maps the inherited QKV ROMs to forty-eight ECP5
   `DP16KD` block RAMs.
+- The attention-input exporter now parameterizes `attention_rows`. The new
+  full-shape attention target validates 768 concatenated
+  q_rope/k_cache/v_cache/attention int8 outputs: 64 generated q rows, 64 k rows,
+  64 v rows, and a 576-row single-token attention vector produced by repeating
+  the generated value head. It passes simulation, lint, hierarchical
+  memory-preservation, and ECP5 block-RAM mapping checks.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -266,7 +276,8 @@ Result:
 - `scripts/export_attention_input_slice.py`
   Exports the first post-QKV attention-input boundary. For the current
   token-position-0 trace, RoPE is identity, KV-cache update is a single-token
-  write, and the first-head single-token attention output forwards v_cache.
+  write, and single-token attention repeats the generated v_cache head across
+  the requested attention output rows.
 
 - `scripts/validate_attention_input_slice.py`
   Validates the attention-input artifact/IR, RoPE/KV-cache/attention contracts,
@@ -570,19 +581,23 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Expand the attention-side continuation from the first 64-row head slice toward
-the full grouped-attention shape.
+Expand the QKV producer to cover all KV heads so the 576-row attention output can
+use the full grouped-attention source, not only the first generated value head.
 
 Target output:
 
 ```text
 scheduled attention expansion
     -> consume block_graph_plan.json and block_trace.json
-    -> extend q_proj to 576 rows and k_proj/v_proj to 192 rows
+    -> extend k_proj/v_proj from 64 rows to the full 192 KV rows
+    -> keep q_proj at the smallest needed row coverage until attention scoring
+       requires all 576 q rows
     -> keep QKV memory mapping practical with scheduled ROM reuse
     -> preserve the explicit RoPE/KV-cache boundary
-    -> generate the full 576-row single-token grouped attention output
-    -> verify against the trace attention checkpoint before adding o_proj
+    -> generate a 576-row single-token grouped attention output from all 3 KV
+       heads
+    -> compare the full grouped-attention output against the trace attention
+       checkpoint before adding o_proj
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -610,7 +625,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-attention-input-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-attention-input-all smollm2-block-attention-full-all'
    ```
 
 4. Continue from the "Next Action" section above.

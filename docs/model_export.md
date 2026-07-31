@@ -216,6 +216,19 @@ q_rope/k_cache/v_cache/attention int8 outputs, checks the KV-cache write pulse,
 passes simulation and lint, preserves the inherited three `$mem_v2` memories,
 and maps the inherited QKV ROMs to forty-eight ECP5 `DP16KD` block RAMs.
 
+Run the first full attention-output shape target:
+
+```bash
+make smollm2-block-attention-full-all
+```
+
+This uses the same generated 64-row QKV producer, but exports
+`attention_rows=576`. For the current one-token trace, it repeats the generated
+value head across the 9 attention heads and validates 768 concatenated int8
+outputs: q_rope, k_cache, v_cache, and the 576-row attention vector. This proves
+the full attention-output shape and wrapper checks before expanding k_proj/v_proj
+to all 192 KV rows.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

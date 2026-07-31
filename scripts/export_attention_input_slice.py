@@ -15,7 +15,7 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(message)
 
 
-def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path) -> dict:
+def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_rows: int | None) -> dict:
     qkv_artifact = json.loads((qkv_dir / "qkv_slice_artifact.json").read_text())
     qkv_ir = json.loads((qkv_dir / "qkv_slice_ir.json").read_text())
     plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
@@ -29,12 +29,16 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path) -> dict:
 
     rows = qkv_artifact["slice"]["rows_per_projection"]
     require(rows == plan["model"]["head_dim"], "first attention slice expects one head_dim row group")
+    if attention_rows is None:
+        attention_rows = rows
+    require(attention_rows > 0, "attention rows must be positive")
+    require(attention_rows % rows == 0, "attention rows must be a multiple of the value head slice")
 
     vec = qkv_artifact["test_vectors"][0]
     q_rope = vec["q_expected"]
     k_cache = vec["k_expected"]
     v_cache = vec["v_expected"]
-    attention = v_cache
+    attention = [v_cache[idx % rows] for idx in range(attention_rows)]
     expected = q_rope + k_cache + v_cache + attention
 
     return {
@@ -46,6 +50,7 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path) -> dict:
         "slice": {
             "in_dim": qkv_artifact["slice"]["in_dim"],
             "rows_per_projection": rows,
+            "attention_rows": attention_rows,
             "output_dim": len(expected),
             "dimension_slice": True,
             "token_position": trace["execution"]["token_position"],
@@ -65,8 +70,10 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path) -> dict:
                 "v_rows": rows,
             },
             "attention": {
-                "kind": "single_token_grouped_attention_first_head",
+                "kind": "single_token_grouped_attention_value_repeat",
                 "source": "v_cache",
+                "heads": attention_rows // rows,
+                "head_dim": rows,
             },
         },
         "test_vectors": [
@@ -96,6 +103,7 @@ def build_ir(artifact: dict) -> dict:
         "shape": {
             "input_dim": artifact["slice"]["in_dim"],
             "rows_per_projection": artifact["slice"]["rows_per_projection"],
+            "attention_rows": artifact["slice"]["attention_rows"],
             "output_dim": artifact["slice"]["output_dim"],
         },
         "numeric": {
@@ -108,7 +116,7 @@ def build_ir(artifact: dict) -> dict:
                 {"id": "qkv", "schedule": "serial_rmsnorm_bridge_then_serial_qkv"},
                 {"id": "rope", "schedule": "identity_position_0"},
                 {"id": "kv_cache", "schedule": "single_token_write"},
-                {"id": "attention", "schedule": "single_token_v_forward"},
+                {"id": "attention", "schedule": "single_token_v_repeat"},
             ],
         },
         "placement": artifact["placement"],
@@ -124,10 +132,15 @@ def build_ir(artifact: dict) -> dict:
 def render_wrapper(artifact: dict) -> str:
     in_dim = artifact["slice"]["in_dim"]
     rows = artifact["slice"]["rows_per_projection"]
+    attention_rows = artifact["slice"]["attention_rows"]
     output_dim = artifact["slice"]["output_dim"]
     input_w = artifact["numeric"]["input_width"]
     output_w = artifact["numeric"]["output_width"]
     position = artifact["slice"]["token_position"]
+    attention_assigns = "\n".join(
+        f"    assign output_vec[(OUT_ATTENTION_OFFSET + {idx})*OUT_W +: OUT_W] = v_cache_vec[{idx % rows}*OUT_W +: OUT_W];"
+        for idx in range(attention_rows)
+    )
     return f"""`timescale 1ns/1ps
 
 module attention_input_slice_generated #(
@@ -185,13 +198,10 @@ module attention_input_slice_generated #(
         .output_vec(qkv_output_vec)
     );
 
-    always_comb begin
-        output_vec = '0;
-        output_vec[OUT_Q_ROPE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = q_rope_vec;
-        output_vec[OUT_K_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = k_cache_vec;
-        output_vec[OUT_V_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = v_cache_vec;
-        output_vec[OUT_ATTENTION_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = v_cache_vec;
-    end
+    assign output_vec[OUT_Q_ROPE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = q_rope_vec;
+    assign output_vec[OUT_K_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = k_cache_vec;
+    assign output_vec[OUT_V_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = v_cache_vec;
+{attention_assigns}
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -240,9 +250,11 @@ def render_tb(artifact: dict) -> str:
         f"            input_vec[{idx}*IN_W +: IN_W] = x{idx};" for idx in range(in_dim)
     )
     checks = " || ".join(f"out_at({idx}) !== y{idx}" for idx in range(out_dim))
-    output_values = ", ".join(f"out_at({idx})" for idx in range(out_dim))
+    display_dim = min(out_dim, 32)
+    output_values = ", ".join(f"out_at({idx})" for idx in range(display_dim))
     expected_values = ", ".join(f"y{idx}" for idx in range(out_dim))
-    formats = ",".join(["%0d"] * out_dim)
+    output_formats = ",".join(["%0d"] * display_dim)
+    expected_formats = ",".join(["%0d"] * out_dim)
     return f"""`timescale 1ns/1ps
 
 module tb_attention_input_slice_generated;
@@ -298,9 +310,9 @@ module tb_attention_input_slice_generated;
             wait (done);
             @(posedge clk);
 
-            $display("output=({formats})", {output_values});
+            $display("output_first{display_dim}=({output_formats})", {output_values});
             if ({checks}) begin
-                $display("FAIL expected=({formats})", {expected_values});
+                $display("FAIL expected=({expected_formats})", {expected_values});
                 $fatal;
             end
             if (!kv_cache_write_valid || kv_cache_position != 16'd0) begin
@@ -332,9 +344,10 @@ def main() -> None:
     parser.add_argument("--plan-dir", type=Path, default=Path("generated/smollm2_block_plan"))
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_attention_input"))
+    parser.add_argument("--attention-rows", type=int)
     args = parser.parse_args()
 
-    artifact = build_artifact(args.qkv_dir, args.plan_dir, args.trace_dir)
+    artifact = build_artifact(args.qkv_dir, args.plan_dir, args.trace_dir, args.attention_rows)
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "attention_input_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")
@@ -343,7 +356,7 @@ def main() -> None:
     (args.out_dir / "tb_attention_input_slice_generated.sv").write_text(render_tb(artifact))
     print(f"wrote {args.out_dir}")
     print(f"nodes={artifact['nodes']}")
-    print(f"slice={artifact['slice']['rows_per_projection']} rows")
+    print(f"slice={artifact['slice']['rows_per_projection']} qkv rows, {artifact['slice']['attention_rows']} attention rows")
     print(f"expected_first24={artifact['test_vectors'][0]['expected'][:24]}")
 
 

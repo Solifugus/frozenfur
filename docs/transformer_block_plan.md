@@ -237,6 +237,29 @@ ECP5 memory mapping check: PASS, design has a module with 48 DP16KD cells
 The next implementation step is to expand this from one 64-row head slice to
 the full grouped-attention output shape before adding o_proj.
 
+The first full attention-output shape target is:
+
+```bash
+make smollm2-block-attention-full-all
+```
+
+Current full-shape attention result:
+
+```text
+slice: 576 inputs x 64 q_rope rows x 64 k_cache rows x 64 v_cache rows x 576 attention rows
+attention contract: single-token v_cache repeat over 9 heads
+expected first 24: [-60, -77, -51, -27, 41, -55, 56, 50, 21, 38, 0, -29, 13, -22, 15, -3, -6, -14, -28, 0, 27, -45, -53, 0]
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 3 $mem_v2 cells
+ECP5 memory mapping check: PASS, design has a module with 48 DP16KD cells
+```
+
+This is a shape and scheduling milestone, not the final attention checkpoint
+match: it still uses only the first generated value head. The next implementation
+step is to generate all 192 k_proj/v_proj KV rows and route the three KV heads
+into the 576-row grouped-attention output.
+
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell

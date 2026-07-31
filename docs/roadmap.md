@@ -389,11 +389,17 @@ Current result:
   forwards v_cache for the first-head single-token attention result, validates
   256 concatenated outputs, preserves three `$mem_v2` memories, and maps the
   inherited QKV ROMs to forty-eight ECP5 `DP16KD` block RAMs
+- added `make smollm2-block-attention-full-all`
+- attention-input generation now accepts `--attention-rows`; the full-shape
+  target validates a 576-row attention output by repeating the generated
+  64-row value head under the current token-position-0 grouped-attention
+  contract, while keeping the inherited QKV memory mapping at forty-eight ECP5
+  `DP16KD` block RAMs
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, expand from the first 64-row head slice toward the full grouped-attention
-shape before adding o_proj.
+Next, expand k_proj/v_proj to all 192 KV rows so the full attention output can
+use all 3 KV heads before adding o_proj.
 
 ### M5: Tiny End-to-End Transformer
 
