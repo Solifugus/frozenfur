@@ -465,3 +465,19 @@ Decision:
   the same simple scale
 - defer per-head/per-channel calibration until after the global correction is
   simulated and checked
+
+## 2026-07-31: Apply Global Attention Output Requantizer
+
+The KV-full attention target now emits a requantized attention vector instead of
+raw repeated `v_cache` lanes.
+
+Decision:
+
+- make attention-output requantization explicit in the generated artifact,
+  graph IR numeric metadata, and attention contract
+- keep identity requantization as the exporter default for smaller attention
+  smoke targets
+- pass `mul=2, shift=0` only for the KV-full attention target
+- use the calibrated trace deltas as the next o_proj input decision point:
+  max q8 delta 5, mean abs delta 1.5729166666666667, and 450/576 rows within
+  abs <= 2

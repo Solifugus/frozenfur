@@ -407,14 +407,14 @@ Current result:
 - added `scripts/export_attention_calibration.py`
 - added `scripts/validate_attention_calibration.py`
 - added `make smollm2-block-attention-calibration-all`
-- attention calibration report shows global output requantizer `mul=2, shift=0`
-  improves mean abs q8 error to 1.5729166666666667, max abs error to 5, and
-  within-tolerance rows to 450/576
+- applied global attention-output requantizer `mul=2, shift=0` in the generated
+  KV-full attention RTL path; mean abs q8 error is now 1.5729166666666667, max
+  abs error is 5, and within-tolerance rows are 450/576
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, apply the `mul=2, shift=0` attention-output requantizer in generated RTL
-and then decide whether residual error needs finer calibration before o_proj.
+Next, decide whether residual attention error needs finer calibration before
+o_proj, then generate the first o_proj slice.
 
 ### M5: Tiny End-to-End Transformer
 

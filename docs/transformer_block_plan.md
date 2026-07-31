@@ -282,8 +282,8 @@ trace attention within abs <= 2: 141/576
 trace attention within abs <= 4: 234/576
 ```
 
-This proves the full KV-head grouped-attention routing, but not trace tolerance.
-The next implementation step is attention calibration before o_proj.
+This proved the full KV-head grouped-attention routing, but not trace tolerance.
+The first global attention-output calibration has now been applied before o_proj.
 
 Attention calibration report:
 
@@ -291,20 +291,18 @@ Attention calibration report:
 make smollm2-block-attention-calibration-all
 ```
 
-Current best output requantizer:
+Applied output requantizer:
 
 ```text
 attention output requantizer: mul=2, shift=0
-current mean abs q8 delta: 7.015625
-requantized mean abs q8 delta: 1.5729166666666667
-current max q8 delta: 62
-requantized max q8 delta: 5
-requantized within abs <= 2: 450/576
+calibrated mean abs q8 delta: 1.5729166666666667
+calibrated max q8 delta: 5
+calibrated within abs <= 2: 450/576
 ```
 
-The next implementation step is to apply this requantizer in the generated
-attention-output wrapper and then decide whether the remaining max error needs
-per-head/per-channel calibration before o_proj.
+The next implementation step is to decide whether the remaining max error needs
+per-head/per-channel calibration before o_proj, or whether the first o_proj
+slice should consume the current calibrated attention vector.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

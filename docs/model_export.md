@@ -238,9 +238,9 @@ make smollm2-block-attention-kvfull-all
 This exports q=64, k=192, and v=192 QKV rows, then routes all 3 generated value
 heads into the 576-row grouped-attention output. It validates 1024 concatenated
 q_rope/k_cache/v_cache/attention int8 outputs and maps the inherited QKV ROMs to
-112 ECP5 `DP16KD` block RAMs. The generated artifact records the trace
-attention delta; the current max q8 delta is 62 and mean abs delta is 7.015625,
-so the next step is attention calibration rather than o_proj.
+112 ECP5 `DP16KD` block RAMs. The generated artifact applies attention-output
+requantizer `mul=2, shift=0` and records the trace attention delta; the current
+max q8 delta is 5 and mean abs delta is 1.5729166666666667.
 
 Run the attention calibration report:
 
@@ -249,9 +249,10 @@ make smollm2-block-attention-calibration-all
 ```
 
 This emits `generated/smollm2_block_attention_calibration/attention_calibration.json`.
-The current best simple output requantizer is `mul=2, shift=0`, improving the
-attention q8 comparison to max delta 5, mean abs delta 1.5729166666666667, and
-450/576 rows within abs <= 2.
+After the generated RTL applies `mul=2, shift=0`, the report confirms identity
+is the best remaining global scale and the calibrated attention q8 comparison is
+max delta 5, mean abs delta 1.5729166666666667, and 450/576 rows within
+abs <= 2.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

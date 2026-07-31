@@ -142,17 +142,20 @@ Result:
   KV-full target generates q=64, k=192, and v=192 rows, validates 448
   concatenated q/k/v outputs, passes simulation and lint, preserves three
   `$mem_v2` memories, and maps to 112 ECP5 `DP16KD` block RAMs.
-- The KV-full attention target consumes q=64/k=192/v=192 and emits a 576-row
-  grouped-attention output from all 3 value heads. It validates 1024
+- The KV-full attention target consumes q=64/k=192/v=192 and emits a calibrated
+  576-row grouped-attention output from all 3 value heads. It validates 1024
   concatenated q_rope/k_cache/v_cache/attention outputs, passes simulation and
   lint, preserves three `$mem_v2` memories hierarchically, and maps to 112 ECP5
-  `DP16KD` block RAMs. The generated attention output is not yet within trace
-  tolerance: max q8 delta is 62, mean abs delta is 7.015625, with 141/576 rows
-  within abs <= 2 and 234/576 within abs <= 4.
-- The attention calibration report now summarizes deltas by output head and KV
-  head, and searches fixed-point attention-output requantizers. The best simple
-  output requantizer is `mul=2, shift=0`, improving mean abs q8 error to
-  1.5729166666666667, max abs error to 5, and within-tolerance rows to 450/576.
+  `DP16KD` block RAMs. With attention-output requantizer `mul=2, shift=0`, the
+  generated attention output is much closer to the trace checkpoint: max q8
+  delta is 5, mean abs delta is 1.5729166666666667, and 450/576 rows are within
+  abs <= 2.
+- The attention calibration report summarizes deltas by output head and KV head,
+  and searches fixed-point attention-output requantizers. The first report found
+  `mul=2, shift=0`; after that scale is applied in generated RTL, the report
+  confirms identity is the best remaining global requantizer and the calibrated
+  output stays at mean abs q8 error 1.5729166666666667, max abs error 5, and
+  450/576 rows within tolerance.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -608,8 +611,8 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Apply and verify the first calibrated attention-output requantizer before adding
-o_proj.
+Decide whether the residual calibrated attention error needs per-head/per-channel
+calibration, or whether it is acceptable for the first o_proj experiment.
 
 Target output:
 
@@ -617,10 +620,10 @@ Target output:
 attention calibration checkpoint
     -> consume block_graph_plan.json and block_trace.json
     -> use generated q=64/k=192/v=192 KV-full attention artifact
-    -> apply attention-output requantizer mul=2, shift=0
-    -> verify RTL/testbench output and updated trace-context deltas
-    -> decide whether the residual max error 5 needs per-channel/per-head
-       calibration or is acceptable for the next o_proj experiment
+    -> calibrated attention-output requantizer mul=2, shift=0 is applied
+    -> RTL/testbench, lint, and memory checks pass
+    -> decide whether residual max error 5 needs per-channel/per-head
+       calibration before o_proj
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace

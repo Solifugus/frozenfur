@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from export_block_slice import sv_int
+from export_block_slice import requantize_signed, sv_int
 
 
 def require(condition: bool, message: str) -> None:
@@ -15,7 +15,14 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(message)
 
 
-def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_rows: int | None) -> dict:
+def build_artifact(
+    qkv_dir: Path,
+    plan_dir: Path,
+    trace_dir: Path,
+    attention_rows: int | None,
+    attention_requant_multiplier: int,
+    attention_requant_shift: int,
+) -> dict:
     qkv_artifact = json.loads((qkv_dir / "qkv_slice_artifact.json").read_text())
     qkv_ir = json.loads((qkv_dir / "qkv_slice_ir.json").read_text())
     plan = json.loads((plan_dir / "block_graph_plan.json").read_text())
@@ -47,6 +54,8 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
     require(attention_rows > 0, "attention rows must be positive")
     require(attention_rows % head_dim == 0, "attention rows must be a multiple of head_dim")
     require(attention_rows <= attention_heads * head_dim, "attention rows exceed model hidden size")
+    require(attention_requant_multiplier > 0, "attention requant multiplier must be positive")
+    require(attention_requant_shift >= 0, "attention requant shift must be non-negative")
 
     vec = qkv_artifact["test_vectors"][0]
     q_rope = vec["q_expected"]
@@ -58,7 +67,8 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
         head_idx = idx // head_dim
         dim_idx = idx % head_dim
         kv_head_idx = head_idx // heads_per_kv
-        attention.append(v_cache[kv_head_idx * head_dim + dim_idx])
+        raw_value = v_cache[kv_head_idx * head_dim + dim_idx]
+        attention.append(requantize_signed(raw_value, attention_requant_multiplier, attention_requant_shift, 8))
     expected = q_rope + k_cache + v_cache + attention
     trace_attention = trace["checkpoints"]["attention"]["quantized"]["values"][:attention_rows]
     attention_delta = [actual - expected_item for actual, expected_item in zip(attention, trace_attention)]
@@ -87,6 +97,8 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
         "numeric": {
             "input_width": qkv_artifact["numeric"]["input_width"],
             "output_width": qkv_artifact["numeric"]["qlinear_output_width"],
+            "attention_requant_multiplier": attention_requant_multiplier,
+            "attention_requant_shift": attention_requant_shift,
         },
         "contracts": {
             "rope": "identity_at_position_0",
@@ -102,6 +114,11 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
                 "heads": attention_heads,
                 "generated_kv_heads": kv_heads,
                 "head_dim": head_dim,
+                "output_requantizer": {
+                    "kind": "fixed_point_mul_shift_saturating_cast",
+                    "multiplier": attention_requant_multiplier,
+                    "shift": attention_requant_shift,
+                },
             },
         },
         "trace_context": {
@@ -150,6 +167,13 @@ def build_ir(artifact: dict) -> dict:
         "numeric": {
             "input": {"dtype": "int", "signed": True, "bits": artifact["numeric"]["input_width"]},
             "output": {"dtype": "int", "signed": True, "bits": artifact["numeric"]["output_width"]},
+            "attention_output": {
+                "dtype": "int",
+                "signed": True,
+                "bits": artifact["numeric"]["output_width"],
+                "requant_multiplier": artifact["numeric"]["attention_requant_multiplier"],
+                "shift": artifact["numeric"]["attention_requant_shift"],
+            },
         },
         "schedule": {
             "kind": "qkv_then_rope_cache_single_token_attention",
@@ -157,7 +181,7 @@ def build_ir(artifact: dict) -> dict:
                 {"id": "qkv", "schedule": "serial_rmsnorm_bridge_then_serial_qkv"},
                 {"id": "rope", "schedule": "identity_position_0"},
                 {"id": "kv_cache", "schedule": "single_token_write"},
-                {"id": "attention", "schedule": "single_token_v_repeat"},
+                {"id": "attention", "schedule": "single_token_v_repeat_requantized"},
             ],
         },
         "placement": artifact["placement"],
@@ -185,8 +209,10 @@ def render_wrapper(artifact: dict) -> str:
     input_w = artifact["numeric"]["input_width"]
     output_w = artifact["numeric"]["output_width"]
     position = artifact["slice"]["token_position"]
+    attention_requant_multiplier = artifact["numeric"]["attention_requant_multiplier"]
+    attention_requant_shift = artifact["numeric"]["attention_requant_shift"]
     attention_assigns = "\n".join(
-        f"    assign output_vec[(OUT_ATTENTION_OFFSET + {idx})*OUT_W +: OUT_W] = v_cache_vec[{((idx // head_dim) // heads_per_kv) * head_dim + (idx % head_dim)}*OUT_W +: OUT_W];"
+        f"    assign output_vec[(OUT_ATTENTION_OFFSET + {idx})*OUT_W +: OUT_W] = requantize_attention($signed(v_cache_vec[{((idx // head_dim) // heads_per_kv) * head_dim + (idx % head_dim)}*OUT_W +: OUT_W]));"
         for idx in range(attention_rows)
     )
     return f"""`timescale 1ns/1ps
@@ -201,6 +227,9 @@ module attention_input_slice_generated #(
     parameter int OUT_W = {output_w},
     parameter int QKV_OUT_DIM = Q_ROWS + K_ROWS + V_ROWS,
     parameter int POSITION_W = 16,
+    parameter int ATTENTION_REQUANT_MUL = {attention_requant_multiplier},
+    parameter int ATTENTION_REQUANT_SHIFT = {attention_requant_shift},
+    parameter int ATTENTION_REQUANT_W = 24,
     parameter int QKV_Q_OFFSET = 0,
     parameter int QKV_K_OFFSET = Q_ROWS,
     parameter int QKV_V_OFFSET = Q_ROWS + K_ROWS,
@@ -231,6 +260,26 @@ module attention_input_slice_generated #(
         qkv_output_vec[QKV_K_OFFSET*OUT_W +: K_ROWS*OUT_W];
     wire signed [V_ROWS*OUT_W-1:0] v_cache_vec =
         qkv_output_vec[QKV_V_OFFSET*OUT_W +: V_ROWS*OUT_W];
+
+    function automatic logic signed [OUT_W-1:0] requantize_attention(input logic signed [OUT_W-1:0] value);
+        logic signed [ATTENTION_REQUANT_W-1:0] scaled;
+        logic signed [ATTENTION_REQUANT_W-1:0] shifted;
+        logic signed [ATTENTION_REQUANT_W-1:0] out_max;
+        logic signed [ATTENTION_REQUANT_W-1:0] out_min;
+        begin
+            scaled = ATTENTION_REQUANT_W'(value) * ATTENTION_REQUANT_W'(ATTENTION_REQUANT_MUL);
+            shifted = scaled >>> ATTENTION_REQUANT_SHIFT;
+            out_max = ATTENTION_REQUANT_W'((1 << (OUT_W - 1)) - 1);
+            out_min = -ATTENTION_REQUANT_W'(1 << (OUT_W - 1));
+            if (shifted > out_max) begin
+                requantize_attention = OUT_W'(out_max);
+            end else if (shifted < out_min) begin
+                requantize_attention = OUT_W'(out_min);
+            end else begin
+                requantize_attention = shifted[OUT_W-1:0];
+            end
+        end
+    endfunction
 
     qkv_slice_generated #(
         .IN_DIM(IN_DIM),
@@ -397,9 +446,18 @@ def main() -> None:
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_attention_input"))
     parser.add_argument("--attention-rows", type=int)
+    parser.add_argument("--attention-output-requant-multiplier", type=int, default=1)
+    parser.add_argument("--attention-output-requant-shift", type=int, default=0)
     args = parser.parse_args()
 
-    artifact = build_artifact(args.qkv_dir, args.plan_dir, args.trace_dir, args.attention_rows)
+    artifact = build_artifact(
+        args.qkv_dir,
+        args.plan_dir,
+        args.trace_dir,
+        args.attention_rows,
+        args.attention_output_requant_multiplier,
+        args.attention_output_requant_shift,
+    )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "attention_input_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")

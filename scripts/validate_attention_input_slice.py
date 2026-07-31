@@ -7,6 +7,8 @@ import argparse
 import json
 from pathlib import Path
 
+from export_block_slice import requantize_signed
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -26,6 +28,10 @@ def validate(out_dir: Path) -> None:
     require(artifact["contracts"]["rope"] == "identity_at_position_0", "unexpected RoPE contract")
     require(artifact["contracts"]["kv_cache"]["kind"] == "single_token_write", "unexpected KV-cache contract")
     require(artifact["contracts"]["attention"]["kind"] == "single_token_grouped_attention_value_repeat", "unexpected attention contract")
+    attention_requantizer = artifact["contracts"]["attention"]["output_requantizer"]
+    require(attention_requantizer["kind"] == "fixed_point_mul_shift_saturating_cast", "unexpected attention requantizer")
+    require(attention_requantizer["multiplier"] > 0, "bad attention requantizer multiplier")
+    require(attention_requantizer["shift"] >= 0, "bad attention requantizer shift")
 
     row_counts = artifact["slice"].get("projection_rows")
     if row_counts is None:
@@ -75,8 +81,11 @@ def validate(out_dir: Path) -> None:
         head_idx = idx // head_dim
         dim_idx = idx % head_dim
         kv_head_idx = head_idx // heads_per_kv
-        expected_attention.append(vec["v_cache_expected"][kv_head_idx * head_dim + dim_idx])
-    require(vec["attention_expected"] == expected_attention, "single-token attention should repeat v_cache")
+        raw_value = vec["v_cache_expected"][kv_head_idx * head_dim + dim_idx]
+        expected_attention.append(
+            requantize_signed(raw_value, attention_requantizer["multiplier"], attention_requantizer["shift"], 8)
+        )
+    require(vec["attention_expected"] == expected_attention, "single-token attention should repeat requantized v_cache")
     trace_context = artifact["trace_context"]
     require(len(trace_context["attention_checkpoint_q8_first"]) == attention_rows, "attention trace length mismatch")
     require(len(trace_context["attention_expected_delta"]) == attention_rows, "attention delta length mismatch")

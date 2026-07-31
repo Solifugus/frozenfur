@@ -484,7 +484,9 @@ export-smollm2-block-attention-kvfull: export-smollm2-block-qkv-kvfull
 		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
 		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
 		--out-dir $(SMOLLM2_BLOCK_ATTENTION_KVFULL_GEN) \
-		--attention-rows 576
+		--attention-rows 576 \
+		--attention-output-requant-multiplier 2 \
+		--attention-output-requant-shift 0
 
 validate-smollm2-block-attention-kvfull: export-smollm2-block-attention-kvfull
 	$(PYTHON) scripts/validate_attention_input_slice.py $(SMOLLM2_BLOCK_ATTENTION_KVFULL_GEN)
