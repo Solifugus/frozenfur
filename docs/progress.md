@@ -52,12 +52,13 @@ make smollm2-block-qkv-kvfull-all
 make smollm2-block-attention-input-all
 make smollm2-block-attention-full-all
 make smollm2-block-attention-kvfull-all
+make smollm2-block-attention-calibration-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all'
 ```
 
 Result:
@@ -148,6 +149,10 @@ Result:
   `DP16KD` block RAMs. The generated attention output is not yet within trace
   tolerance: max q8 delta is 62, mean abs delta is 7.015625, with 141/576 rows
   within abs <= 2 and 234/576 within abs <= 4.
+- The attention calibration report now summarizes deltas by output head and KV
+  head, and searches fixed-point attention-output requantizers. The best simple
+  output requantizer is `mul=2, shift=0`, improving mean abs q8 error to
+  1.5729166666666667, max abs error to 5, and within-tolerance rows to 450/576.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -296,6 +301,14 @@ Result:
 - `scripts/validate_attention_input_slice.py`
   Validates the attention-input artifact/IR, RoPE/KV-cache/attention contracts,
   concatenated output ordering, and single-token attention pass-through.
+
+- `scripts/export_attention_calibration.py`
+  Exports attention q8 delta diagnostics by output head/KV head and searches
+  fixed-point output requantizers for the generated KV-full attention vector.
+
+- `scripts/validate_attention_calibration.py`
+  Validates the generated attention calibration report structure and checks that
+  the best output requantizer improves the current attention error.
 
 - `scripts/validate_yosys_memory.py`
   Validates Yosys stat JSON memory-cell counts. It supports direct top-module
@@ -595,8 +608,8 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Calibrate the generated attention output against the trace attention checkpoint
-before adding o_proj.
+Apply and verify the first calibrated attention-output requantizer before adding
+o_proj.
 
 Target output:
 
@@ -604,11 +617,10 @@ Target output:
 attention calibration checkpoint
     -> consume block_graph_plan.json and block_trace.json
     -> use generated q=64/k=192/v=192 KV-full attention artifact
-    -> report attention q8 deltas by KV head and output head
-    -> decide whether the next correction belongs in v_proj requantization,
-       attention-output scale, or trace comparison scaling
-    -> get the 576-row attention output inside the trace tolerance before
-       generating o_proj
+    -> apply attention-output requantizer mul=2, shift=0
+    -> verify RTL/testbench output and updated trace-context deltas
+    -> decide whether the residual max error 5 needs per-channel/per-head
+       calibration or is acceptable for the next o_proj experiment
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -636,7 +648,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all'
    ```
 
 4. Continue from the "Next Action" section above.

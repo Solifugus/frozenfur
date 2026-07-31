@@ -449,3 +449,19 @@ Decision:
 - record trace attention deltas in the generated attention artifact
 - do not generate o_proj until the generated attention vector is calibrated
   against the trace checkpoint
+
+## 2026-07-31: Attention Mismatch Is Primarily Output Scale
+
+The first attention calibration report compares the generated KV-full attention
+vector against the trace checkpoint by output head and KV head.
+
+Decision:
+
+- keep the report as a generated artifact before changing RTL
+- treat the current mismatch as mostly attention/v output scale: global
+  requantizer `mul=2, shift=0` improves mean abs q8 error from 7.015625 to
+  1.5729166666666667
+- apply the global output requantizer first because every KV-head group picks
+  the same simple scale
+- defer per-head/per-channel calibration until after the global correction is
+  simulated and checked

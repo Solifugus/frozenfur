@@ -242,6 +242,17 @@ q_rope/k_cache/v_cache/attention int8 outputs and maps the inherited QKV ROMs to
 attention delta; the current max q8 delta is 62 and mean abs delta is 7.015625,
 so the next step is attention calibration rather than o_proj.
 
+Run the attention calibration report:
+
+```bash
+make smollm2-block-attention-calibration-all
+```
+
+This emits `generated/smollm2_block_attention_calibration/attention_calibration.json`.
+The current best simple output requantizer is `mul=2, shift=0`, improving the
+attention q8 comparison to max delta 5, mean abs delta 1.5729166666666667, and
+450/576 rows within abs <= 2.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash
