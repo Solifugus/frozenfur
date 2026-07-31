@@ -287,7 +287,16 @@ make smollm2-block-o-proj-calibration-all
 This emits `generated/smollm2_block_o_proj_calibration/o_proj_calibration.json`.
 Per-row fixed-point requantization improves the full-width comparison to max q8
 delta 2, mean abs delta 0.08506944444444445, and 576/576 rows within abs <= 2.
-The next hardware step is to apply that per-row table in generated RTL.
+
+Run the full-width per-row `o_proj` RTL target:
+
+```bash
+make smollm2-block-o-proj-full-perrow-all
+```
+
+This applies the generated per-row scale table in
+`rtl/qlinear_sync_engine_row_requant.sv`, keeps max q8 delta 2, and maps to 146
+ECP5 `DP16KD` block RAMs.
 
 The Hugging Face path is intended to start with a small slice of one real tensor:
 

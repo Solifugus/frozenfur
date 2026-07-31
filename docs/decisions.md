@@ -525,3 +525,18 @@ Decision:
   decide whether RTL should implement it as small ROMs or grouped scale tables
 - track scale-table size explicitly because this is a real hardware cost, even
   though the current table has only 23 unique `(multiplier, shift)` pairs
+
+## 2026-07-31: Apply Full o_proj Per-Row Requantization
+
+The generated full-width `o_proj` RTL now consumes the calibration table through
+a row-requantized qlinear engine.
+
+Decision:
+
+- add `rtl/qlinear_sync_engine_row_requant.sv` instead of changing existing
+  global-scale qlinear users
+- keep the per-row scale table generated in the wrapper for now; later passes
+  can compact the 23 unique scale pairs into grouped table storage
+- accept the ECP5 memory increase from 144 to 146 `DP16KD` because the full
+  output is now trace-tight enough for the residual experiment
+- next wire `attn_residual`

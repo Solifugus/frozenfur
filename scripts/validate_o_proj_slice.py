@@ -27,7 +27,10 @@ def validate(out_dir: Path) -> None:
     require(0 < out_dim <= 576, "bad o_proj output dim")
     require(ir["shape"]["input_dim"] == in_dim, "input dim mismatch")
     require(ir["shape"]["output_dim"] == out_dim, "output dim mismatch")
-    require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_sync_engine.sv", "unexpected qlinear backend")
+    require(
+        ir["backend"]["qlinear_engine"] in {"rtl/qlinear_sync_engine.sv", "rtl/qlinear_sync_engine_row_requant.sv"},
+        "unexpected qlinear backend",
+    )
     require(ir["backend"]["qlinear_weight_storage"] == "readmemh_sync", "unexpected weight storage")
 
     numeric = artifact["numeric"]
@@ -37,6 +40,10 @@ def validate(out_dir: Path) -> None:
     require(numeric["qlinear_acc_width"] >= 32, "unexpected accumulator width")
     require(numeric["qlinear_requant_multiplier"] > 0, "bad requant multiplier")
     require(numeric["qlinear_shift"] >= 0, "bad requant shift")
+    require(
+        numeric["qlinear_requantization"] in {"global_fixed_point_mul_shift", "per_row_fixed_point_mul_shift"},
+        "unexpected requantization mode",
+    )
 
     weights = artifact["weights"]["o_proj_q8"]
     vec = artifact["test_vectors"][0]
@@ -46,10 +53,20 @@ def validate(out_dir: Path) -> None:
     require(len(vec["accumulators"]) == out_dim, "accumulator count mismatch")
     expected_acc = [sum(xval * wval for xval, wval in zip(vec["input"], row)) for row in weights]
     require(vec["accumulators"] == expected_acc, "accumulator mismatch")
-    expected = [
-        requantize_signed(value, numeric["qlinear_requant_multiplier"], numeric["qlinear_shift"], 8)
-        for value in vec["accumulators"]
-    ]
+    if numeric["qlinear_requantization"] == "per_row_fixed_point_mul_shift":
+        require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_sync_engine_row_requant.sv", "expected row-requant backend")
+        per_row = artifact["requantization"]["per_row"]
+        require(len(per_row) == out_dim, "per-row requantizer length mismatch")
+        expected = [
+            requantize_signed(value, per_row[row]["multiplier"], per_row[row]["shift"], 8)
+            for row, value in enumerate(vec["accumulators"])
+        ]
+    else:
+        require(ir["backend"]["qlinear_engine"] == "rtl/qlinear_sync_engine.sv", "expected global qlinear backend")
+        expected = [
+            requantize_signed(value, numeric["qlinear_requant_multiplier"], numeric["qlinear_shift"], 8)
+            for value in vec["accumulators"]
+        ]
     require(vec["expected"] == expected, "expected output mismatch")
 
     trace = artifact["trace_context"]

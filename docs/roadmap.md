@@ -423,11 +423,13 @@ Current result:
   requantization improves full-width `o_proj` to mean abs q8 error
   0.08506944444444445, max error 2, and 576/576 rows within tolerance using 23
   unique scale pairs
+- added `make smollm2-block-o-proj-full-perrow-all`; the generated full-width
+  `o_proj` RTL now applies the per-row scale table, passes sim/lint/memory
+  checks, remains within max q8 error 2, and maps to 146 ECP5 `DP16KD`
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, apply the full-width `o_proj` per-row requantizer table in generated RTL,
-then wire the attention residual add.
+Next, wire the attention residual add.
 
 ### M5: Tiny End-to-End Transformer
 

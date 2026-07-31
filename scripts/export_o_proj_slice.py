@@ -52,7 +52,14 @@ def best_requantizer(accumulators: list[int], target: list[int], tolerance: int)
     return candidates[0]
 
 
-def build_artifact(model_dir: Path, attention_dir: Path, trace_dir: Path, rows: int, out_dir: Path) -> dict:
+def build_artifact(
+    model_dir: Path,
+    attention_dir: Path,
+    trace_dir: Path,
+    rows: int,
+    out_dir: Path,
+    per_row_calibration: Path | None,
+) -> dict:
     attention_artifact = json.loads((attention_dir / "attention_input_slice_artifact.json").read_text())
     attention_ir = json.loads((attention_dir / "attention_input_slice_ir.json").read_text())
     trace = json.loads((trace_dir / "block_trace.json").read_text())
@@ -70,10 +77,23 @@ def build_artifact(model_dir: Path, attention_dir: Path, trace_dir: Path, rows: 
     target = trace["checkpoints"]["o_proj"]["quantized"]["values"][:rows]
     tolerance = trace["tolerance_contract"]["activation_q8_abs"]
     requantizer = best_requantizer(accumulators, target, tolerance)
-    expected = requantizer["outputs_first16"] + [
-        requantize_signed(value, requantizer["multiplier"], requantizer["shift"], 8)
-        for value in accumulators[16:]
-    ]
+    per_row_requantizers = None
+    if per_row_calibration is not None:
+        report = json.loads((per_row_calibration / "o_proj_calibration.json").read_text())
+        require(report["shape"]["output_dim"] == rows, "per-row calibration row count mismatch")
+        per_row_requantizers = report["per_row_requantizers"]
+        require(len(per_row_requantizers) == rows, "per-row requantizer length mismatch")
+        expected = [
+            requantize_signed(value, per_row_requantizers[row]["multiplier"], per_row_requantizers[row]["shift"], 8)
+            for row, value in enumerate(accumulators)
+        ]
+        requantization_kind = "per_row_fixed_point_mul_shift"
+    else:
+        expected = requantizer["outputs_first16"] + [
+            requantize_signed(value, requantizer["multiplier"], requantizer["shift"], 8)
+            for value in accumulators[16:]
+        ]
+        requantization_kind = "global_fixed_point_mul_shift"
     output_stats = stats(expected, target, tolerance)
 
     return {
@@ -102,10 +122,16 @@ def build_artifact(model_dir: Path, attention_dir: Path, trace_dir: Path, rows: 
             "qlinear_weight_scale": weight_scale,
             "qlinear_requant_multiplier": requantizer["multiplier"],
             "qlinear_shift": requantizer["shift"],
+            "qlinear_requantization": requantization_kind,
             "qlinear_weight_mem_path": str(out_dir / "o_proj_weights.mem"),
         },
         "weights": {
             "o_proj_q8": weights_q8,
+        },
+        "requantization": {
+            "kind": requantization_kind,
+            "global": requantizer,
+            "per_row": per_row_requantizers,
         },
         "trace_context": {
             "o_proj_checkpoint_q8_first": target,
@@ -118,6 +144,7 @@ def build_artifact(model_dir: Path, attention_dir: Path, trace_dir: Path, rows: 
         },
         "calibration": {
             "requantizer": requantizer,
+            "per_row_source": str(per_row_calibration / "o_proj_calibration.json") if per_row_calibration is not None else None,
         },
         "test_vectors": [
             {
@@ -154,6 +181,7 @@ def build_ir(artifact: dict) -> dict:
                 "bits": numeric["qlinear_output_width"],
                 "requant_multiplier": numeric["qlinear_requant_multiplier"],
                 "shift": numeric["qlinear_shift"],
+                "requantization": numeric["qlinear_requantization"],
             },
         },
         "schedule": {
@@ -162,12 +190,36 @@ def build_ir(artifact: dict) -> dict:
         },
         "placement": artifact["placement"],
         "backend": {
-            "qlinear_engine": "rtl/qlinear_sync_engine.sv",
+            "qlinear_engine": (
+                "rtl/qlinear_sync_engine_row_requant.sv"
+                if numeric["qlinear_requantization"] == "per_row_fixed_point_mul_shift"
+                else "rtl/qlinear_sync_engine.sv"
+            ),
             "wrapper": "o_proj_slice_generated.sv",
             "testbench": "tb_o_proj_slice_generated.sv",
             "qlinear_weight_storage": "readmemh_sync",
         },
     }
+
+
+def render_requant_case(name: str, rows: list[dict], field: str, width: int) -> str:
+    cases = "\n".join(
+        f"            {row['row']}: {name} = {width}'sd{row[field]};"
+        if field == "multiplier"
+        else f"            {row['row']}: {name} = {width}'d{row[field]};"
+        for row in rows
+    )
+    default = f"{width}'sd1" if field == "multiplier" else f"{width}'d0"
+    signed = "signed " if field == "multiplier" else ""
+    return f"""    function automatic logic {signed}[{width - 1}:0] {name}(input int row);
+        begin
+            case (row)
+{cases}
+            default: {name} = {default};
+            endcase
+        end
+    endfunction
+"""
 
 
 def render_wrapper(artifact: dict) -> str:
@@ -176,6 +228,78 @@ def render_wrapper(artifact: dict) -> str:
     out_dim = artifact["slice"]["out_dim"]
     row_addr_w = 1 if out_dim <= 2 else math.ceil(math.log2(out_dim))
     col_addr_w = 1 if in_dim <= 2 else math.ceil(math.log2(in_dim))
+    per_row = artifact["requantization"]["per_row"]
+    if per_row is not None:
+        requant_helpers = (
+            render_requant_case("requant_mul_at", per_row, "multiplier", 16)
+            + "\n"
+            + render_requant_case("requant_shift_at", per_row, "shift", 6)
+        )
+        requant_decls = """    logic [ROW_ADDR_W-1:0] requant_row;
+    logic signed [15:0] requant_mul_value;
+    logic [5:0] requant_shift_value;
+"""
+        requant_assigns = """    assign requant_mul_value = requant_mul_at(int'(requant_row));
+    assign requant_shift_value = requant_shift_at(int'(requant_row));
+"""
+        global_requant_unused = """    /* verilator lint_off UNUSEDSIGNAL */
+    wire [31:0] unused_global_requant_params = SHIFT + REQUANT_MUL;
+    /* verilator lint_on UNUSEDSIGNAL */
+"""
+        engine_rtl = "qlinear_sync_engine_row_requant"
+        engine_params = """        .IN_DIM(IN_DIM),
+        .OUT_DIM(OUT_DIM),
+        .IN_W(IN_W),
+        .W_W(W_W),
+        .ACC_W(ACC_W),
+        .OUT_W(OUT_W),
+        .REQUANT_MUL_W(16),
+        .SHIFT_W(6),
+        .ROW_ADDR_W(ROW_ADDR_W),
+        .COL_ADDR_W(COL_ADDR_W)"""
+        engine_ports = """        .clk(clk),
+        .rst(rst),
+        .start(start),
+        .input_vec(input_vec),
+        .weight_value(weight_value),
+        .bias_value(bias_value),
+        .requant_mul_value(requant_mul_value),
+        .requant_shift_value(requant_shift_value),
+        .weight_row(weight_row),
+        .weight_col(weight_col),
+        .bias_row(bias_row),
+        .requant_row(requant_row),
+        .busy(busy),
+        .done(done),
+        .output_vec(output_vec)"""
+    else:
+        requant_helpers = ""
+        requant_decls = ""
+        requant_assigns = ""
+        global_requant_unused = ""
+        engine_rtl = "qlinear_sync_engine"
+        engine_params = """        .IN_DIM(IN_DIM),
+        .OUT_DIM(OUT_DIM),
+        .IN_W(IN_W),
+        .W_W(W_W),
+        .ACC_W(ACC_W),
+        .OUT_W(OUT_W),
+        .SHIFT(SHIFT),
+        .REQUANT_MUL(REQUANT_MUL),
+        .ROW_ADDR_W(ROW_ADDR_W),
+        .COL_ADDR_W(COL_ADDR_W)"""
+        engine_ports = """        .clk(clk),
+        .rst(rst),
+        .start(start),
+        .input_vec(input_vec),
+        .weight_value(weight_value),
+        .bias_value(bias_value),
+        .weight_row(weight_row),
+        .weight_col(weight_col),
+        .bias_row(bias_row),
+        .busy(busy),
+        .done(done),
+        .output_vec(output_vec)"""
     return f"""`timescale 1ns/1ps
 
 module o_proj_slice_generated #(
@@ -208,6 +332,7 @@ module o_proj_slice_generated #(
     /* verilator lint_off UNUSEDSIGNAL */
     logic [ROW_ADDR_W-1:0] bias_row;
     /* verilator lint_on UNUSEDSIGNAL */
+{requant_decls}
 
     initial begin
         $readmemh("{numeric["qlinear_weight_mem_path"]}", weight_rom);
@@ -218,31 +343,14 @@ module o_proj_slice_generated #(
     end
 
     assign bias_value = '0;
+{requant_assigns}
+{global_requant_unused}
+{requant_helpers}
 
-    qlinear_sync_engine #(
-        .IN_DIM(IN_DIM),
-        .OUT_DIM(OUT_DIM),
-        .IN_W(IN_W),
-        .W_W(W_W),
-        .ACC_W(ACC_W),
-        .OUT_W(OUT_W),
-        .SHIFT(SHIFT),
-        .REQUANT_MUL(REQUANT_MUL),
-        .ROW_ADDR_W(ROW_ADDR_W),
-        .COL_ADDR_W(COL_ADDR_W)
+    {engine_rtl} #(
+{engine_params}
     ) o_proj (
-        .clk(clk),
-        .rst(rst),
-        .start(start),
-        .input_vec(input_vec),
-        .weight_value(weight_value),
-        .bias_value(bias_value),
-        .weight_row(weight_row),
-        .weight_col(weight_col),
-        .bias_row(bias_row),
-        .busy(busy),
-        .done(done),
-        .output_vec(output_vec)
+{engine_ports}
     );
 endmodule
 """
@@ -353,9 +461,10 @@ def main() -> None:
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_o_proj"))
     parser.add_argument("--rows", type=int, default=64)
+    parser.add_argument("--per-row-calibration", type=Path)
     args = parser.parse_args()
 
-    artifact = build_artifact(args.model_dir, args.attention_dir, args.trace_dir, args.rows, args.out_dir)
+    artifact = build_artifact(args.model_dir, args.attention_dir, args.trace_dir, args.rows, args.out_dir, args.per_row_calibration)
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "o_proj_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")

@@ -60,12 +60,13 @@ make smollm2-block-o-proj-all
 make smollm2-block-o-proj-rows128-all
 make smollm2-block-o-proj-full-all
 make smollm2-block-o-proj-calibration-all
+make smollm2-block-o-proj-full-perrow-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all'
 ```
 
 Result:
@@ -182,6 +183,10 @@ Result:
   requantization is enough to recover trace tolerance: mean abs q8 error
   improves to 0.08506944444444445, max abs error improves to 2, and 576/576
   rows are within abs <= 2 using 23 unique `(multiplier, shift)` pairs.
+- The full-width per-row `o_proj` RTL target applies that table with
+  `rtl/qlinear_sync_engine_row_requant.sv`. It passes validation, simulation,
+  lint, memory preservation, and ECP5 memory mapping; the ECP5 target maps to
+  146 `DP16KD` block RAMs, including the weight ROM plus small scale tables.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -205,6 +210,10 @@ Result:
   Synchronous-read variant of qlinear for ROM-backed weights. It separates
   weight address issue from MAC consumption and tolerates registered weight
   reads.
+
+- `rtl/qlinear_sync_engine_row_requant.sv`
+  Synchronous-read qlinear variant with per-row output requantizer inputs for
+  calibrated full-width projections.
 
 - `rtl/rmsnorm_static.sv`
   Static 4-wide fixed-point RMSNorm approximation. It uses frozen Q8 scale
@@ -653,8 +662,7 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Apply full-width `o_proj` per-row requantization before wiring the attention
-residual add.
+Wire the attention residual add after full-width per-row `o_proj`.
 
 Target output:
 
@@ -664,8 +672,8 @@ o_proj checkpoint
     -> use generated q=64/k=192/v=192 KV-full attention artifact
     -> consume calibrated 576-row attention vector
     -> full o_proj shape target passes sim/lint/memory checks
-    -> apply per-row o_proj requantizers from calibration report
-    -> keep max q8 error <= 2 before attn_residual
+    -> per-row o_proj target keeps max q8 error <= 2
+    -> add attn_residual = hidden_in + o_proj with trace validation
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -693,7 +701,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all'
    ```
 
 4. Continue from the "Next Action" section above.

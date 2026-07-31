@@ -360,8 +360,22 @@ per-row within abs <= 2: 576/576
 unique per-row requantizers: 23
 ```
 
-The next implementation step is to apply the per-row `o_proj` requantizer table
-in generated RTL before wiring the attention residual add.
+Applied per-row RTL target:
+
+```bash
+make smollm2-block-o-proj-full-perrow-all
+```
+
+Current result:
+
+```text
+trace mean abs q8 delta: 0.08506944444444445
+trace max q8 delta: 2
+trace within abs <= 2: 576/576
+ECP5 memory mapping: 146 DP16KD
+```
+
+The next implementation step is to wire the attention residual add.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
