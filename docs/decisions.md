@@ -434,3 +434,18 @@ Decision:
   192 KV rows
 - next backend issue is generating all 3 KV heads and routing them through the
   grouped-attention repeat pattern
+
+## 2026-07-30: Full KV-Head Routing Precedes o_proj
+
+The attention path now has all 3 KV heads generated for k_proj/v_proj while
+keeping q_proj at the first 64-row query head slice.
+
+Decision:
+
+- allow heterogeneous QKV row counts in the generated QKV artifact/IR
+- use q=64, k=192, v=192 as the first full-KV attention routing target
+- keep the grouped-attention output at 576 rows so o_proj sees the right shape
+  later
+- record trace attention deltas in the generated attention artifact
+- do not generate o_proj until the generated attention vector is calibrated
+  against the trace checkpoint

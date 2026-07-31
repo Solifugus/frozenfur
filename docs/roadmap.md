@@ -395,11 +395,20 @@ Current result:
   64-row value head under the current token-position-0 grouped-attention
   contract, while keeping the inherited QKV memory mapping at forty-eight ECP5
   `DP16KD` block RAMs
+- added `make smollm2-block-qkv-kvfull-all`
+- added `make smollm2-block-attention-kvfull-all`
+- QKV generation now supports heterogeneous projection row counts; the KV-full
+  target generates q=64, k=192, and v=192 rows and maps to 112 ECP5 `DP16KD`
+  block RAMs
+- KV-full attention routes all 3 generated value heads into the 576-row
+  grouped-attention output and validates 1024 concatenated outputs, but the
+  output still misses the trace attention checkpoint with max q8 delta 62 and
+  mean abs delta 7.015625
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, expand k_proj/v_proj to all 192 KV rows so the full attention output can
-use all 3 KV heads before adding o_proj.
+Next, calibrate the generated attention output against the trace checkpoint
+before adding o_proj.
 
 ### M5: Tiny End-to-End Transformer
 

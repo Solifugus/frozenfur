@@ -260,6 +260,31 @@ match: it still uses only the first generated value head. The next implementatio
 step is to generate all 192 k_proj/v_proj KV rows and route the three KV heads
 into the 576-row grouped-attention output.
 
+That KV-full target is now:
+
+```bash
+make smollm2-block-attention-kvfull-all
+```
+
+Current KV-full attention result:
+
+```text
+QKV slice: 576 inputs x 64 q rows x 192 k rows x 192 v rows
+attention slice: 64 q_rope rows x 192 k_cache rows x 192 v_cache rows x 576 attention rows
+attention contract: single-token grouped v_cache repeat over 9 heads from 3 KV heads
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 3 $mem_v2 cells
+ECP5 memory mapping check: PASS, design has a module with 112 DP16KD cells
+trace attention max q8 delta: 62
+trace attention mean abs q8 delta: 7.015625
+trace attention within abs <= 2: 141/576
+trace attention within abs <= 4: 234/576
+```
+
+This proves the full KV-head grouped-attention routing, but not trace tolerance.
+The next implementation step is attention calibration before o_proj.
+
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the
 aggregate validates that Yosys preserves the q_proj ROM as a `$mem_v2` cell

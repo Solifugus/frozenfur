@@ -229,6 +229,19 @@ outputs: q_rope, k_cache, v_cache, and the 576-row attention vector. This proves
 the full attention-output shape and wrapper checks before expanding k_proj/v_proj
 to all 192 KV rows.
 
+Run the KV-full attention target:
+
+```bash
+make smollm2-block-attention-kvfull-all
+```
+
+This exports q=64, k=192, and v=192 QKV rows, then routes all 3 generated value
+heads into the 576-row grouped-attention output. It validates 1024 concatenated
+q_rope/k_cache/v_cache/attention int8 outputs and maps the inherited QKV ROMs to
+112 ECP5 `DP16KD` block RAMs. The generated artifact records the trace
+attention delta; the current max q8 delta is 62 and mean abs delta is 7.015625,
+so the next step is attention calibration rather than o_proj.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

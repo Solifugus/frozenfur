@@ -18,17 +18,36 @@ PROJECTIONS = {
 }
 
 
-def build_qkv_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, out_dir: Path, rows: int) -> dict:
+def projection_rows(rows: int, q_rows: int | None, k_rows: int | None, v_rows: int | None) -> dict[str, int]:
+    return {
+        "q_proj": q_rows if q_rows is not None else rows,
+        "k_proj": k_rows if k_rows is not None else rows,
+        "v_proj": v_rows if v_rows is not None else rows,
+    }
+
+
+def build_qkv_artifact(
+    model_dir: Path,
+    plan_dir: Path,
+    trace_dir: Path,
+    out_dir: Path,
+    rows: int,
+    q_rows: int | None,
+    k_rows: int | None,
+    v_rows: int | None,
+) -> dict:
     projection_artifacts = {}
+    row_counts = projection_rows(rows, q_rows, k_rows, v_rows)
     for projection, settings in PROJECTIONS.items():
+        out_rows = row_counts[projection]
         projection_artifacts[projection] = build_artifact(
             model_dir=model_dir,
             plan_dir=plan_dir,
             trace_dir=trace_dir,
             projection=projection,
             in_dim=576,
-            out_dim=rows,
-            weight_scale_rows=rows,
+            out_dim=out_rows,
+            weight_scale_rows=out_rows,
             bridge_multiplier=2,
             bridge_shift=0,
             q_multiplier=settings["requant_mul"],
@@ -50,8 +69,9 @@ def build_qkv_artifact(model_dir: Path, plan_dir: Path, trace_dir: Path, out_dir
         "nodes": ["attn_norm", "q_proj", "k_proj", "v_proj"],
         "slice": {
             "in_dim": q_artifact["slice"]["in_dim"],
-            "rows_per_projection": rows,
-            "output_dim": rows * len(PROJECTIONS),
+            "rows_per_projection": rows if len(set(row_counts.values())) == 1 else None,
+            "projection_rows": row_counts,
+            "output_dim": sum(row_counts.values()),
             "dimension_slice": True,
             "full_input_rows": True,
         },
@@ -113,6 +133,7 @@ def build_ir(artifact: dict) -> dict:
         "shape": {
             "input_dim": artifact["slice"]["in_dim"],
             "rows_per_projection": artifact["slice"]["rows_per_projection"],
+            "projection_rows": artifact["slice"]["projection_rows"],
             "output_dim": artifact["slice"]["output_dim"],
         },
         "numeric": {
@@ -155,7 +176,7 @@ def render_rom(prefix: str, artifact: dict) -> str:
     values = [value for row in weights for value in row]
     mem_path = numeric["projections"][prefix]["weight_mem_path"]
     upper = prefix.split("_")[0].upper()
-    return f"""    localparam int {upper}_WEIGHT_COUNT = ROWS_PER_PROJ * IN_DIM;
+    return f"""    localparam int {upper}_WEIGHT_COUNT = {upper}_ROWS * IN_DIM;
     logic signed [Q_WEIGHT_W-1:0] {prefix}_weight_rom [0:{upper}_WEIGHT_COUNT-1];
 
     initial begin
@@ -170,10 +191,15 @@ def render_rom(prefix: str, artifact: dict) -> str:
 
 def render_wrapper(artifact: dict) -> str:
     numeric = artifact["numeric"]
-    rows = artifact["slice"]["rows_per_projection"]
+    row_counts = artifact["slice"]["projection_rows"]
+    q_rows = row_counts["q_proj"]
+    k_rows = row_counts["k_proj"]
+    v_rows = row_counts["v_proj"]
     in_dim = artifact["slice"]["in_dim"]
     total_out = artifact["slice"]["output_dim"]
-    row_addr_w = 1 if rows <= 2 else math.ceil(math.log2(rows))
+    q_row_addr_w = 1 if q_rows <= 2 else math.ceil(math.log2(q_rows))
+    k_row_addr_w = 1 if k_rows <= 2 else math.ceil(math.log2(k_rows))
+    v_row_addr_w = 1 if v_rows <= 2 else math.ceil(math.log2(v_rows))
     col_addr_w = 1 if in_dim <= 2 else math.ceil(math.log2(in_dim))
     rms_weight_assigns = "\n".join(
         f"    assign rms_weight_vec[{idx}*RMS_WEIGHT_W +: RMS_WEIGHT_W] = {sv_int(value, numeric['rms_weight_width'])};"
@@ -187,14 +213,14 @@ def render_wrapper(artifact: dict) -> str:
         instances.append(
             f"""    qlinear_sync_engine #(
         .IN_DIM(IN_DIM),
-        .OUT_DIM(ROWS_PER_PROJ),
+        .OUT_DIM({upper}_ROWS),
         .IN_W(Q_IN_W),
         .W_W(Q_WEIGHT_W),
         .ACC_W(Q_ACC_W),
         .OUT_W(OUT_W),
         .SHIFT({settings["qlinear_shift"]}),
         .REQUANT_MUL({settings["qlinear_requant_multiplier"]}),
-        .ROW_ADDR_W(ROW_ADDR_W),
+        .ROW_ADDR_W({upper}_ROW_ADDR_W),
         .COL_ADDR_W(COL_ADDR_W)
     ) {projection} (
         .clk(clk),
@@ -211,7 +237,7 @@ def render_wrapper(artifact: dict) -> str:
         .output_vec({prefix}_output_vec)
     );
 
-    assign output_vec[{upper}_OUT_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = {prefix}_output_vec;
+    assign output_vec[{upper}_OUT_OFFSET*OUT_W +: {upper}_ROWS*OUT_W] = {prefix}_output_vec;
 """
         )
 
@@ -219,7 +245,9 @@ def render_wrapper(artifact: dict) -> str:
 
 module qkv_slice_generated #(
     parameter int IN_DIM = {in_dim},
-    parameter int ROWS_PER_PROJ = {rows},
+    parameter int Q_ROWS = {q_rows},
+    parameter int K_ROWS = {k_rows},
+    parameter int V_ROWS = {v_rows},
     parameter int OUT_DIM = {total_out},
     parameter int IN_W = {numeric["input_width"]},
     parameter int RMS_WEIGHT_W = {numeric["rms_weight_width"]},
@@ -232,11 +260,13 @@ module qkv_slice_generated #(
     parameter int BRIDGE_SHIFT = {numeric["bridge_shift"]},
     parameter int RMS_EPS = {numeric["rms_eps"]},
     parameter int BRIDGE_IDX_W = (IN_DIM <= 2) ? 1 : $clog2(IN_DIM),
-    parameter int ROW_ADDR_W = {row_addr_w},
+    parameter int Q_ROW_ADDR_W = {q_row_addr_w},
+    parameter int K_ROW_ADDR_W = {k_row_addr_w},
+    parameter int V_ROW_ADDR_W = {v_row_addr_w},
     parameter int COL_ADDR_W = {col_addr_w},
     parameter int Q_OUT_OFFSET = 0,
-    parameter int K_OUT_OFFSET = ROWS_PER_PROJ,
-    parameter int V_OUT_OFFSET = ROWS_PER_PROJ * 2
+    parameter int K_OUT_OFFSET = Q_ROWS,
+    parameter int V_OUT_OFFSET = Q_ROWS + K_ROWS
 ) (
     input  logic clk,
     input  logic rst,
@@ -269,13 +299,19 @@ module qkv_slice_generated #(
     logic q_proj_start, k_proj_start, v_proj_start;
     logic q_proj_busy, k_proj_busy, v_proj_busy;
     logic q_proj_done, k_proj_done, v_proj_done;
-    logic [ROW_ADDR_W-1:0] q_proj_weight_row, k_proj_weight_row, v_proj_weight_row;
+    logic [Q_ROW_ADDR_W-1:0] q_proj_weight_row;
+    logic [K_ROW_ADDR_W-1:0] k_proj_weight_row;
+    logic [V_ROW_ADDR_W-1:0] v_proj_weight_row;
     logic [COL_ADDR_W-1:0] q_proj_weight_col, k_proj_weight_col, v_proj_weight_col;
     /* verilator lint_off UNUSEDSIGNAL */
-    logic [ROW_ADDR_W-1:0] q_proj_bias_row, k_proj_bias_row, v_proj_bias_row;
+    logic [Q_ROW_ADDR_W-1:0] q_proj_bias_row;
+    logic [K_ROW_ADDR_W-1:0] k_proj_bias_row;
+    logic [V_ROW_ADDR_W-1:0] v_proj_bias_row;
     /* verilator lint_on UNUSEDSIGNAL */
     logic signed [Q_WEIGHT_W-1:0] q_proj_weight_value, k_proj_weight_value, v_proj_weight_value;
-    logic signed [ROWS_PER_PROJ*OUT_W-1:0] q_proj_output_vec, k_proj_output_vec, v_proj_output_vec;
+    logic signed [Q_ROWS*OUT_W-1:0] q_proj_output_vec;
+    logic signed [K_ROWS*OUT_W-1:0] k_proj_output_vec;
+    logic signed [V_ROWS*OUT_W-1:0] v_proj_output_vec;
 
 {rms_weight_assigns}
 
@@ -521,9 +557,21 @@ def main() -> None:
     parser.add_argument("--trace-dir", type=Path, default=Path("generated/smollm2_block_trace"))
     parser.add_argument("--out-dir", type=Path, default=Path("generated/smollm2_block_qkv"))
     parser.add_argument("--rows", type=int, default=64)
+    parser.add_argument("--q-rows", type=int)
+    parser.add_argument("--k-rows", type=int)
+    parser.add_argument("--v-rows", type=int)
     args = parser.parse_args()
 
-    artifact = build_qkv_artifact(args.model_dir, args.plan_dir, args.trace_dir, args.out_dir, args.rows)
+    artifact = build_qkv_artifact(
+        args.model_dir,
+        args.plan_dir,
+        args.trace_dir,
+        args.out_dir,
+        args.rows,
+        args.q_rows,
+        args.k_rows,
+        args.v_rows,
+    )
     ir = build_ir(artifact)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "qkv_slice_artifact.json").write_text(json.dumps(artifact, indent=2) + "\n")
@@ -533,7 +581,7 @@ def main() -> None:
     (args.out_dir / "tb_qkv_slice_generated.sv").write_text(render_tb(artifact))
     print(f"wrote {args.out_dir}")
     print(f"nodes={artifact['nodes']}")
-    print(f"slice={artifact['slice']['rows_per_projection']} rows/projection")
+    print(f"slice={artifact['slice']['projection_rows']}")
     print(f"expected_first24={artifact['test_vectors'][0]['expected'][:24]}")
 
 

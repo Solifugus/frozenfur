@@ -27,19 +27,42 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
     require(trace["execution"]["rope"] == "identity_at_position_0", "first RoPE RTL slice expects identity RoPE")
     require(trace["execution"]["attention"] == "single_token_grouped_attention", "unexpected attention trace mode")
 
-    rows = qkv_artifact["slice"]["rows_per_projection"]
-    require(rows == plan["model"]["head_dim"], "first attention slice expects one head_dim row group")
+    row_counts = qkv_artifact["slice"].get("projection_rows")
+    if row_counts is None:
+        rows = qkv_artifact["slice"]["rows_per_projection"]
+        row_counts = {"q_proj": rows, "k_proj": rows, "v_proj": rows}
+    q_rows = row_counts["q_proj"]
+    k_rows = row_counts["k_proj"]
+    v_rows = row_counts["v_proj"]
+    head_dim = plan["model"]["head_dim"]
+    attention_heads = plan["model"]["num_attention_heads"]
+    require(q_rows % head_dim == 0, "q rows must be a multiple of head_dim")
+    require(k_rows == v_rows, "k/v rows must match for this attention slice")
+    require(k_rows % head_dim == 0, "k/v rows must be a multiple of head_dim")
+    kv_heads = v_rows // head_dim
+    require(kv_heads > 0, "at least one KV head is required")
+    require(attention_heads % kv_heads == 0, "attention heads must be divisible by generated KV heads")
     if attention_rows is None:
-        attention_rows = rows
+        attention_rows = head_dim
     require(attention_rows > 0, "attention rows must be positive")
-    require(attention_rows % rows == 0, "attention rows must be a multiple of the value head slice")
+    require(attention_rows % head_dim == 0, "attention rows must be a multiple of head_dim")
+    require(attention_rows <= attention_heads * head_dim, "attention rows exceed model hidden size")
 
     vec = qkv_artifact["test_vectors"][0]
     q_rope = vec["q_expected"]
     k_cache = vec["k_expected"]
     v_cache = vec["v_expected"]
-    attention = [v_cache[idx % rows] for idx in range(attention_rows)]
+    heads_per_kv = attention_heads // kv_heads
+    attention = []
+    for idx in range(attention_rows):
+        head_idx = idx // head_dim
+        dim_idx = idx % head_dim
+        kv_head_idx = head_idx // heads_per_kv
+        attention.append(v_cache[kv_head_idx * head_dim + dim_idx])
     expected = q_rope + k_cache + v_cache + attention
+    trace_attention = trace["checkpoints"]["attention"]["quantized"]["values"][:attention_rows]
+    attention_delta = [actual - expected_item for actual, expected_item in zip(attention, trace_attention)]
+    attention_abs = [abs(item) for item in attention_delta]
 
     return {
         "source": "smollm2_attention_input_slice",
@@ -49,7 +72,11 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
         "nodes": ["attn_norm", "q_proj", "k_proj", "v_proj", "rope", "kv_cache", "attention"],
         "slice": {
             "in_dim": qkv_artifact["slice"]["in_dim"],
-            "rows_per_projection": rows,
+            "rows_per_projection": q_rows if q_rows == k_rows == v_rows else None,
+            "projection_rows": row_counts,
+            "head_dim": head_dim,
+            "attention_heads": attention_heads,
+            "kv_heads": kv_heads,
             "attention_rows": attention_rows,
             "output_dim": len(expected),
             "dimension_slice": True,
@@ -66,15 +93,25 @@ def build_artifact(qkv_dir: Path, plan_dir: Path, trace_dir: Path, attention_row
             "kv_cache": {
                 "kind": "single_token_write",
                 "position": trace["execution"]["token_position"],
-                "k_rows": rows,
-                "v_rows": rows,
+                "k_rows": k_rows,
+                "v_rows": v_rows,
             },
             "attention": {
                 "kind": "single_token_grouped_attention_value_repeat",
                 "source": "v_cache",
-                "heads": attention_rows // rows,
-                "head_dim": rows,
+                "heads": attention_heads,
+                "generated_kv_heads": kv_heads,
+                "head_dim": head_dim,
             },
+        },
+        "trace_context": {
+            "attention_checkpoint_q8_first": trace_attention,
+            "attention_checkpoint_scale": trace["checkpoints"]["attention"]["quantized"]["scale"],
+            "attention_expected_delta": attention_delta,
+            "attention_max_abs_delta": max(attention_abs) if attention_abs else 0,
+            "attention_mean_abs_delta": sum(attention_abs) / len(attention_abs) if attention_abs else 0.0,
+            "attention_within_abs2": sum(1 for item in attention_abs if item <= 2),
+            "attention_within_abs4": sum(1 for item in attention_abs if item <= 4),
         },
         "test_vectors": [
             {
@@ -103,6 +140,10 @@ def build_ir(artifact: dict) -> dict:
         "shape": {
             "input_dim": artifact["slice"]["in_dim"],
             "rows_per_projection": artifact["slice"]["rows_per_projection"],
+            "projection_rows": artifact["slice"]["projection_rows"],
+            "head_dim": artifact["slice"]["head_dim"],
+            "attention_heads": artifact["slice"]["attention_heads"],
+            "kv_heads": artifact["slice"]["kv_heads"],
             "attention_rows": artifact["slice"]["attention_rows"],
             "output_dim": artifact["slice"]["output_dim"],
         },
@@ -131,33 +172,42 @@ def build_ir(artifact: dict) -> dict:
 
 def render_wrapper(artifact: dict) -> str:
     in_dim = artifact["slice"]["in_dim"]
-    rows = artifact["slice"]["rows_per_projection"]
+    row_counts = artifact["slice"]["projection_rows"]
+    q_rows = row_counts["q_proj"]
+    k_rows = row_counts["k_proj"]
+    v_rows = row_counts["v_proj"]
+    head_dim = artifact["slice"]["head_dim"]
+    attention_heads = artifact["slice"]["attention_heads"]
+    kv_heads = artifact["slice"]["kv_heads"]
+    heads_per_kv = attention_heads // kv_heads
     attention_rows = artifact["slice"]["attention_rows"]
     output_dim = artifact["slice"]["output_dim"]
     input_w = artifact["numeric"]["input_width"]
     output_w = artifact["numeric"]["output_width"]
     position = artifact["slice"]["token_position"]
     attention_assigns = "\n".join(
-        f"    assign output_vec[(OUT_ATTENTION_OFFSET + {idx})*OUT_W +: OUT_W] = v_cache_vec[{idx % rows}*OUT_W +: OUT_W];"
+        f"    assign output_vec[(OUT_ATTENTION_OFFSET + {idx})*OUT_W +: OUT_W] = v_cache_vec[{((idx // head_dim) // heads_per_kv) * head_dim + (idx % head_dim)}*OUT_W +: OUT_W];"
         for idx in range(attention_rows)
     )
     return f"""`timescale 1ns/1ps
 
 module attention_input_slice_generated #(
     parameter int IN_DIM = {in_dim},
-    parameter int ROWS_PER_PROJ = {rows},
+    parameter int Q_ROWS = {q_rows},
+    parameter int K_ROWS = {k_rows},
+    parameter int V_ROWS = {v_rows},
     parameter int OUT_DIM = {output_dim},
     parameter int IN_W = {input_w},
     parameter int OUT_W = {output_w},
-    parameter int QKV_OUT_DIM = ROWS_PER_PROJ * 3,
+    parameter int QKV_OUT_DIM = Q_ROWS + K_ROWS + V_ROWS,
     parameter int POSITION_W = 16,
     parameter int QKV_Q_OFFSET = 0,
-    parameter int QKV_K_OFFSET = ROWS_PER_PROJ,
-    parameter int QKV_V_OFFSET = ROWS_PER_PROJ * 2,
+    parameter int QKV_K_OFFSET = Q_ROWS,
+    parameter int QKV_V_OFFSET = Q_ROWS + K_ROWS,
     parameter int OUT_Q_ROPE_OFFSET = 0,
-    parameter int OUT_K_CACHE_OFFSET = ROWS_PER_PROJ,
-    parameter int OUT_V_CACHE_OFFSET = ROWS_PER_PROJ * 2,
-    parameter int OUT_ATTENTION_OFFSET = ROWS_PER_PROJ * 3
+    parameter int OUT_K_CACHE_OFFSET = Q_ROWS,
+    parameter int OUT_V_CACHE_OFFSET = Q_ROWS + K_ROWS,
+    parameter int OUT_ATTENTION_OFFSET = Q_ROWS + K_ROWS + V_ROWS
 ) (
     input  logic clk,
     input  logic rst,
@@ -175,16 +225,18 @@ module attention_input_slice_generated #(
     logic qkv_done;
     logic signed [QKV_OUT_DIM*OUT_W-1:0] qkv_output_vec;
 
-    wire signed [ROWS_PER_PROJ*OUT_W-1:0] q_rope_vec =
-        qkv_output_vec[QKV_Q_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W];
-    wire signed [ROWS_PER_PROJ*OUT_W-1:0] k_cache_vec =
-        qkv_output_vec[QKV_K_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W];
-    wire signed [ROWS_PER_PROJ*OUT_W-1:0] v_cache_vec =
-        qkv_output_vec[QKV_V_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W];
+    wire signed [Q_ROWS*OUT_W-1:0] q_rope_vec =
+        qkv_output_vec[QKV_Q_OFFSET*OUT_W +: Q_ROWS*OUT_W];
+    wire signed [K_ROWS*OUT_W-1:0] k_cache_vec =
+        qkv_output_vec[QKV_K_OFFSET*OUT_W +: K_ROWS*OUT_W];
+    wire signed [V_ROWS*OUT_W-1:0] v_cache_vec =
+        qkv_output_vec[QKV_V_OFFSET*OUT_W +: V_ROWS*OUT_W];
 
     qkv_slice_generated #(
         .IN_DIM(IN_DIM),
-        .ROWS_PER_PROJ(ROWS_PER_PROJ),
+        .Q_ROWS(Q_ROWS),
+        .K_ROWS(K_ROWS),
+        .V_ROWS(V_ROWS),
         .OUT_DIM(QKV_OUT_DIM),
         .IN_W(IN_W),
         .OUT_W(OUT_W)
@@ -198,9 +250,9 @@ module attention_input_slice_generated #(
         .output_vec(qkv_output_vec)
     );
 
-    assign output_vec[OUT_Q_ROPE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = q_rope_vec;
-    assign output_vec[OUT_K_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = k_cache_vec;
-    assign output_vec[OUT_V_CACHE_OFFSET*OUT_W +: ROWS_PER_PROJ*OUT_W] = v_cache_vec;
+    assign output_vec[OUT_Q_ROPE_OFFSET*OUT_W +: Q_ROWS*OUT_W] = q_rope_vec;
+    assign output_vec[OUT_K_CACHE_OFFSET*OUT_W +: K_ROWS*OUT_W] = k_cache_vec;
+    assign output_vec[OUT_V_CACHE_OFFSET*OUT_W +: V_ROWS*OUT_W] = v_cache_vec;
 {attention_assigns}
 
     always_ff @(posedge clk) begin
@@ -356,7 +408,7 @@ def main() -> None:
     (args.out_dir / "tb_attention_input_slice_generated.sv").write_text(render_tb(artifact))
     print(f"wrote {args.out_dir}")
     print(f"nodes={artifact['nodes']}")
-    print(f"slice={artifact['slice']['rows_per_projection']} qkv rows, {artifact['slice']['attention_rows']} attention rows")
+    print(f"slice={artifact['slice']['projection_rows']}, {artifact['slice']['attention_rows']} attention rows")
     print(f"expected_first24={artifact['test_vectors'][0]['expected'][:24]}")
 
 
