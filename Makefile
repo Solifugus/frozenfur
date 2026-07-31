@@ -35,6 +35,7 @@ SMOLLM2_BLOCK_O_PROJ_BUILD ?= smollm2_block_o_proj
 SMOLLM2_BLOCK_O_PROJ_ECP5_MIN ?= 16
 SMOLLM2_BLOCK_O_PROJ_ENGINE_RTL ?= $(SYNC_ENGINE_RTL)
 SMOLLM2_BLOCK_O_PROJ_PER_ROW_ARG ?=
+SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN := generated/smollm2_block_attention_residual
 SMOLLM2_BLOCK_CALIBRATED_ROW_GEN := generated/smollm2_block_calibrated_row
 SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN := generated/smollm2_block_calibrated_rows4
 SMOLLM2_BLOCK_CALIBRATED_ROWS ?= 64
@@ -55,6 +56,7 @@ SMOLLM2_BLOCK_V_CALIBRATION_GEN := generated/smollm2_block_v_calibration
 PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bin/python; else printf python3; fi)
 
 .PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-qkv validate-smollm2-block-qkv sim-smollm2-block-qkv lint-smollm2-block-qkv check-smollm2-block-qkv-memory check-smollm2-block-qkv-ecp5-memory smollm2-block-qkv-all export-smollm2-block-qkv-kvfull validate-smollm2-block-qkv-kvfull sim-smollm2-block-qkv-kvfull lint-smollm2-block-qkv-kvfull check-smollm2-block-qkv-kvfull-memory check-smollm2-block-qkv-kvfull-ecp5-memory smollm2-block-qkv-kvfull-all export-smollm2-block-attention-input validate-smollm2-block-attention-input sim-smollm2-block-attention-input lint-smollm2-block-attention-input check-smollm2-block-attention-input-memory check-smollm2-block-attention-input-ecp5-memory smollm2-block-attention-input-all export-smollm2-block-attention-full validate-smollm2-block-attention-full sim-smollm2-block-attention-full lint-smollm2-block-attention-full check-smollm2-block-attention-full-memory check-smollm2-block-attention-full-ecp5-memory smollm2-block-attention-full-all export-smollm2-block-attention-kvfull validate-smollm2-block-attention-kvfull sim-smollm2-block-attention-kvfull lint-smollm2-block-attention-kvfull check-smollm2-block-attention-kvfull-memory check-smollm2-block-attention-kvfull-ecp5-memory smollm2-block-attention-kvfull-all export-smollm2-block-attention-calibration validate-smollm2-block-attention-calibration smollm2-block-attention-calibration-all export-smollm2-block-o-proj validate-smollm2-block-o-proj sim-smollm2-block-o-proj lint-smollm2-block-o-proj check-smollm2-block-o-proj-memory check-smollm2-block-o-proj-ecp5-memory smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-full-perrow-all export-smollm2-block-o-proj-calibration validate-smollm2-block-o-proj-calibration smollm2-block-o-proj-calibration-all export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory smollm2-block-calibrated-rows-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all clean
+.PHONY: export-smollm2-block-attention-residual validate-smollm2-block-attention-residual sim-smollm2-block-attention-residual lint-smollm2-block-attention-residual synth-smollm2-block-attention-residual smollm2-block-attention-residual-all
 
 all: sim lint synth
 
@@ -104,6 +106,8 @@ smollm2-block-o-proj-full-perrow-all: smollm2-block-o-proj-calibration-all
 	$(MAKE) smollm2-block-o-proj-all SMOLLM2_BLOCK_O_PROJ_ROWS=576 SMOLLM2_BLOCK_O_PROJ_GEN=$(SMOLLM2_BLOCK_O_PROJ_FULL_PERROW_GEN) SMOLLM2_BLOCK_O_PROJ_BUILD=smollm2_block_o_proj_full_perrow SMOLLM2_BLOCK_O_PROJ_ECP5_MIN=144 SMOLLM2_BLOCK_O_PROJ_ENGINE_RTL="$(ROW_REQUANT_ENGINE_RTL)" SMOLLM2_BLOCK_O_PROJ_PER_ROW_ARG="--per-row-calibration $(SMOLLM2_BLOCK_O_PROJ_CALIBRATION_GEN)"
 
 smollm2-block-o-proj-calibration-all: export-smollm2-block-o-proj-calibration validate-smollm2-block-o-proj-calibration
+
+smollm2-block-attention-residual-all: export-smollm2-block-attention-residual validate-smollm2-block-attention-residual sim-smollm2-block-attention-residual lint-smollm2-block-attention-residual synth-smollm2-block-attention-residual
 
 smollm2-block-calibrated-row-all:
 	$(MAKE) smollm2-block-calibrated-rows-all SMOLLM2_BLOCK_CALIBRATED_PROJECTION=q_proj SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
@@ -606,6 +610,30 @@ export-smollm2-block-o-proj-calibration: smollm2-block-o-proj-full-all
 
 validate-smollm2-block-o-proj-calibration: export-smollm2-block-o-proj-calibration
 	$(PYTHON) scripts/validate_o_proj_calibration.py $(SMOLLM2_BLOCK_O_PROJ_CALIBRATION_GEN)
+
+export-smollm2-block-attention-residual: smollm2-block-o-proj-full-perrow-all
+	$(PYTHON) scripts/export_attention_residual_slice.py \
+		--o-proj-dir $(SMOLLM2_BLOCK_O_PROJ_FULL_PERROW_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)
+
+validate-smollm2-block-attention-residual: export-smollm2-block-attention-residual
+	$(PYTHON) scripts/validate_attention_residual_slice.py $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)
+
+sim-smollm2-block-attention-residual: $(BUILD) export-smollm2-block-attention-residual
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_attention_residual_sim \
+		$(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/tb_attention_residual_generated.sv \
+		$(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/attention_residual_generated.sv
+	vvp $(BUILD)/smollm2_block_attention_residual_sim
+
+lint-smollm2-block-attention-residual: export-smollm2-block-attention-residual
+	verilator --lint-only --timing -Wall --top-module tb_attention_residual_generated \
+		$(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/attention_residual_generated.sv \
+		$(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/tb_attention_residual_generated.sv
+
+synth-smollm2-block-attention-residual: $(BUILD) export-smollm2-block-attention-residual
+	yosys -q -p "read_verilog -sv $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/attention_residual_generated.sv; synth -noabc -top attention_residual_generated; stat" \
+		-l $(BUILD)/smollm2_block_attention_residual_yosys.log
 
 export-smollm2-block-calibrated-rows: export-smollm2-block-trace
 	$(PYTHON) scripts/export_block_slice.py \

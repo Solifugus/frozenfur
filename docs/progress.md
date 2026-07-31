@@ -25,6 +25,9 @@ simulation, lint, memory-preservation, and ECP5 block-RAM mapping. The first
 64-row `o_proj` slice now consumes the calibrated attention vector and also
 passes validation, simulation, lint, memory-preservation, and ECP5 block-RAM
 mapping. The `o_proj` path now also has 128-row and full-576-row shape targets.
+The full-width `o_proj` path now applies per-row output requantization, and the
+attention residual add consumes it plus the original hidden input as a
+trace-validated q8 residual handoff.
 
 Current runnable checks:
 
@@ -61,12 +64,13 @@ make smollm2-block-o-proj-rows128-all
 make smollm2-block-o-proj-full-all
 make smollm2-block-o-proj-calibration-all
 make smollm2-block-o-proj-full-perrow-all
+make smollm2-block-attention-residual-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all smollm2-block-attention-residual-all'
 ```
 
 Result:
@@ -187,6 +191,12 @@ Result:
   `rtl/qlinear_sync_engine_row_requant.sv`. It passes validation, simulation,
   lint, memory preservation, and ECP5 memory mapping; the ECP5 target maps to
   146 `DP16KD` block RAMs, including the weight ROM plus small scale tables.
+- The attention residual target adds the original hidden input and full-width
+  per-row `o_proj` output with a calibrated two-input fixed-point residual
+  requantizer. It uses `hidden_multiplier=1979`, `o_proj_multiplier=1304`, and
+  `shift=11`; it passes validation, simulation, Verilator lint, and generic
+  Yosys synthesis with mean abs q8 error 0.5260416666666666, max abs error 2,
+  and 576/576 rows within abs <= 2.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -363,6 +373,14 @@ Result:
 - `scripts/validate_o_proj_calibration.py`
   Validates the generated full-width `o_proj` calibration report and confirms
   per-row requantization improves the global scale.
+
+- `scripts/export_attention_residual_slice.py`
+  Exports a generated attention residual add wrapper and testbench from the
+  per-row full-width `o_proj` artifact and SmolLM2 block trace.
+
+- `scripts/validate_attention_residual_slice.py`
+  Validates the generated residual artifact/IR, recomputes the q8 residual add,
+  and checks trace deltas against the tolerance contract.
 
 - `scripts/validate_yosys_memory.py`
   Validates Yosys stat JSON memory-cell counts. It supports direct top-module
@@ -662,18 +680,19 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Wire the attention residual add after full-width per-row `o_proj`.
+Wire `mlp_norm` after the trace-validated attention residual.
 
 Target output:
 
 ```text
-o_proj checkpoint
+attn_residual checkpoint
     -> consume block_graph_plan.json and block_trace.json
     -> use generated q=64/k=192/v=192 KV-full attention artifact
     -> consume calibrated 576-row attention vector
     -> full o_proj shape target passes sim/lint/memory checks
     -> per-row o_proj target keeps max q8 error <= 2
     -> add attn_residual = hidden_in + o_proj with trace validation
+    -> run post-attention RMSNorm (`mlp_norm`) from generated attn_residual
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -701,7 +720,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all smollm2-block-attention-residual-all'
    ```
 
 4. Continue from the "Next Action" section above.

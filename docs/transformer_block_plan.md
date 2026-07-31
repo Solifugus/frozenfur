@@ -375,7 +375,27 @@ trace within abs <= 2: 576/576
 ECP5 memory mapping: 146 DP16KD
 ```
 
-The next implementation step is to wire the attention residual add.
+The attention residual add now consumes the original hidden input and full-width
+per-row `o_proj` output:
+
+```bash
+make smollm2-block-attention-residual-all
+```
+
+Current result:
+
+```text
+residual requantizer: hidden_multiplier=1979, o_proj_multiplier=1304, shift=11
+trace mean abs q8 delta: 0.5260416666666666
+trace max q8 delta: 2
+trace within abs <= 2: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+The next implementation step is to wire `mlp_norm` from the generated attention
+residual.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

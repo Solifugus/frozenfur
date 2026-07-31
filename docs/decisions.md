@@ -540,3 +540,19 @@ Decision:
 - accept the ECP5 memory increase from 144 to 146 `DP16KD` because the full
   output is now trace-tight enough for the residual experiment
 - next wire `attn_residual`
+
+## 2026-07-31: Add Calibrated Attention Residual
+
+The generated attention-side block now reaches the `attn_residual` checkpoint.
+
+Decision:
+
+- consume the original q8 hidden input and the full-width per-row `o_proj`
+  output as two explicit generated inputs
+- calibrate the residual add with one fixed-point pair per input:
+  `hidden_multiplier=1979`, `o_proj_multiplier=1304`, `shift=11`
+- keep the residual wrapper combinational and element-parallel for this first
+  target; later scheduling can serialize it if area pressure requires that
+- treat the result as trace-tight enough for the MLP boundary: mean abs q8
+  error 0.5260416666666666, max q8 error 2, and 576/576 rows within abs <= 2
+- next wire `mlp_norm` from the generated attention residual

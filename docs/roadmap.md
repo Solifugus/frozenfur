@@ -426,10 +426,18 @@ Current result:
 - added `make smollm2-block-o-proj-full-perrow-all`; the generated full-width
   `o_proj` RTL now applies the per-row scale table, passes sim/lint/memory
   checks, remains within max q8 error 2, and maps to 146 ECP5 `DP16KD`
+- added `scripts/export_attention_residual_slice.py`
+- added `scripts/validate_attention_residual_slice.py`
+- added `make smollm2-block-attention-residual-all`; the generated residual
+  target consumes the original hidden input and full-width per-row `o_proj`
+  output, applies `hidden_multiplier=1979`, `o_proj_multiplier=1304`, and
+  `shift=11`, passes validation/sim/lint/generic synthesis, and reaches mean
+  abs q8 error 0.5260416666666666 with max error 2 and 576/576 rows within
+  tolerance
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, wire the attention residual add.
+Next, wire `mlp_norm` from the generated attention residual.
 
 ### M5: Tiny End-to-End Transformer
 

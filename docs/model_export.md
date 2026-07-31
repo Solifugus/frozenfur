@@ -298,6 +298,19 @@ This applies the generated per-row scale table in
 `rtl/qlinear_sync_engine_row_requant.sv`, keeps max q8 delta 2, and maps to 146
 ECP5 `DP16KD` block RAMs.
 
+Run the attention residual add target:
+
+```bash
+make smollm2-block-attention-residual-all
+```
+
+This emits `generated/smollm2_block_attention_residual/attention_residual_ir.json`
+and generated RTL/testbench files. The residual target consumes the original q8
+hidden input plus the full-width per-row `o_proj` output, applies
+`hidden_multiplier=1979`, `o_proj_multiplier=1304`, and `shift=11`, and reaches
+max q8 delta 2 with mean abs delta 0.5260416666666666 against the trace
+`attn_residual` checkpoint.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash
