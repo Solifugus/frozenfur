@@ -410,11 +410,15 @@ Current result:
 - applied global attention-output requantizer `mul=2, shift=0` in the generated
   KV-full attention RTL path; mean abs q8 error is now 1.5729166666666667, max
   abs error is 5, and within-tolerance rows are 450/576
+- added `make smollm2-block-o-proj-all` for the first 64-row `o_proj` slice fed
+  by the calibrated attention vector; it uses qlinear output requantizer
+  `mul=291, shift=17`, passes sim/lint/memory checks, maps to 16 ECP5 `DP16KD`
+  block RAMs, and reaches mean abs q8 error 0.515625 with max error 2
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
 
-Next, decide whether residual attention error needs finer calibration before
-o_proj, then generate the first o_proj slice.
+Next, extend `o_proj` beyond the first 64 rows, then wire the attention residual
+add.
 
 ### M5: Tiny End-to-End Transformer
 

@@ -481,3 +481,18 @@ Decision:
 - use the calibrated trace deltas as the next o_proj input decision point:
   max q8 delta 5, mean abs delta 1.5729166666666667, and 450/576 rows within
   abs <= 2
+
+## 2026-07-31: Start o_proj From Calibrated Attention
+
+The first `o_proj` target consumes the generated calibrated 576-row attention
+vector rather than stopping for finer attention-output calibration.
+
+Decision:
+
+- export `o_proj` as a ROM-backed `qlinear_sync_engine` slice
+- start with 64 output rows to validate the attention-to-output-projection
+  boundary before scaling to the full hidden width
+- calibrate the `o_proj` qlinear output scale from accumulators against the
+  trace checkpoint; the first slice uses `mul=291, shift=17`
+- treat the 64-row result as good enough to extend: mean abs q8 error 0.515625,
+  max q8 error 2, and 64/64 rows within abs <= 2

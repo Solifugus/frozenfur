@@ -254,6 +254,17 @@ is the best remaining global scale and the calibrated attention q8 comparison is
 max delta 5, mean abs delta 1.5729166666666667, and 450/576 rows within
 abs <= 2.
 
+Run the first `o_proj` slice fed by calibrated attention:
+
+```bash
+make smollm2-block-o-proj-all
+```
+
+This emits `generated/smollm2_block_o_proj/o_proj_slice_ir.json` and generated
+RTL/testbench files. The 64-row slice uses qlinear output requantizer
+`mul=291, shift=17`, reaches max q8 delta 2 and mean abs delta 0.515625 against
+the trace `o_proj` checkpoint, and maps its ROM to 16 ECP5 `DP16KD` block RAMs.
+
 The Hugging Face path is intended to start with a small slice of one real tensor:
 
 ```bash

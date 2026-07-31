@@ -300,9 +300,25 @@ calibrated max q8 delta: 5
 calibrated within abs <= 2: 450/576
 ```
 
-The next implementation step is to decide whether the remaining max error needs
-per-head/per-channel calibration before o_proj, or whether the first o_proj
-slice should consume the current calibrated attention vector.
+The first `o_proj` slice now consumes the current calibrated attention vector:
+
+```bash
+make smollm2-block-o-proj-all
+```
+
+Current result:
+
+```text
+o_proj rows: 64
+qlinear requantizer: mul=291, shift=17
+trace mean abs q8 delta: 0.515625
+trace max q8 delta: 2
+trace within abs <= 2: 64/64
+ECP5 memory mapping: 16 DP16KD
+```
+
+The next implementation step is to extend `o_proj` beyond 64 rows and then wire
+the attention residual add.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

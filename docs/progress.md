@@ -21,7 +21,10 @@ and a 576-row attention-output shape target that repeats the generated value
 head under the token-position-0 grouped-attention contract. A full-KV target now
 generates 64 q rows plus all 192 k/v rows and routes all 3 value heads into the
 576-row grouped-attention output. These generated targets pass validation,
-simulation, lint, memory-preservation, and ECP5 block-RAM mapping.
+simulation, lint, memory-preservation, and ECP5 block-RAM mapping. The first
+64-row `o_proj` slice now consumes the calibrated attention vector and also
+passes validation, simulation, lint, memory-preservation, and ECP5 block-RAM
+mapping.
 
 Current runnable checks:
 
@@ -53,12 +56,13 @@ make smollm2-block-attention-input-all
 make smollm2-block-attention-full-all
 make smollm2-block-attention-kvfull-all
 make smollm2-block-attention-calibration-all
+make smollm2-block-o-proj-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all'
+bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all'
 ```
 
 Result:
@@ -156,6 +160,12 @@ Result:
   confirms identity is the best remaining global requantizer and the calibrated
   output stays at mean abs q8 error 1.5729166666666667, max abs error 5, and
   450/576 rows within tolerance.
+- The first generated `o_proj` slice consumes the calibrated 576-row attention
+  vector and emits 64 output rows. It calibrates qlinear output to
+  `mul=291, shift=17`, validates generated accumulators and outputs, passes
+  simulation and lint, preserves one `$mem_v2` memory, maps to 16 ECP5
+  `DP16KD` block RAMs, and is trace-close with mean abs q8 error 0.515625,
+  max abs error 2, and 64/64 rows within abs <= 2.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -312,6 +322,14 @@ Result:
 - `scripts/validate_attention_calibration.py`
   Validates the generated attention calibration report structure and checks that
   the best output requantizer improves the current attention error.
+
+- `scripts/export_o_proj_slice.py`
+  Exports a calibrated ROM-backed `o_proj` qlinear slice fed by the generated
+  calibrated attention vector.
+
+- `scripts/validate_o_proj_slice.py`
+  Validates the generated `o_proj` artifact, accumulators, requantized outputs,
+  trace context, and backend contract.
 
 - `scripts/validate_yosys_memory.py`
   Validates Yosys stat JSON memory-cell counts. It supports direct top-module
@@ -611,19 +629,18 @@ ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 
 ## Next Action
 
-Decide whether the residual calibrated attention error needs per-head/per-channel
-calibration, or whether it is acceptable for the first o_proj experiment.
+Extend the `o_proj` path beyond the first 64 rows and prepare the attention
+residual add.
 
 Target output:
 
 ```text
-attention calibration checkpoint
+o_proj checkpoint
     -> consume block_graph_plan.json and block_trace.json
     -> use generated q=64/k=192/v=192 KV-full attention artifact
-    -> calibrated attention-output requantizer mul=2, shift=0 is applied
-    -> RTL/testbench, lint, and memory checks pass
-    -> decide whether residual max error 5 needs per-channel/per-head
-       calibration before o_proj
+    -> consume calibrated 576-row attention vector
+    -> generate more o_proj rows with qlinear requantizer mul=291, shift=17
+    -> keep trace tolerance at abs <= 2 before wiring attn_residual
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -651,7 +668,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all'
    ```
 
 4. Continue from the "Next Action" section above.
