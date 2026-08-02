@@ -20,6 +20,12 @@ frozen model checkpoint
     -> ASIC-target RTL
 ```
 
+The long-term usefulness target is scaling beyond toy models: at least an
+8B-class 4-bit model, and preferably toward 27B-class 4-bit or 8-bit models.
+That implies local weight storage near compute, streaming/tiled schedules, and
+packetized hidden-state links across multiple chips or FPGA boards. Milestones
+should avoid single-chip-only assumptions that would make that path harder.
+
 ## Milestones
 
 ### M0: Local Toolchain
@@ -324,7 +330,7 @@ Current result:
 
 ### M4: One Real Transformer Block
 
-Status: in progress.
+Status: staged RTL checkpoint reached.
 
 Generate and simulate the operations for one SmolLM2 block against a Python
 reference trace. The expected output is a hidden-state vector matching the
@@ -434,14 +440,69 @@ Current result:
   `shift=11`, passes validation/sim/lint/generic synthesis, and reaches mean
   abs q8 error 0.5260416666666666 with max error 2 and 576/576 rows within
   tolerance
+- added `scripts/export_mlp_norm_slice.py`
+- added `scripts/validate_mlp_norm_slice.py`
+- added `make smollm2-block-mlp-norm-all`; the generated post-attention
+  RMSNorm target consumes the generated attention residual, uses the real
+  `post_attention_layernorm.weight` vector, applies output requantizer
+  `mul=29, shift=5`, passes validation/sim/lint/generic synthesis, and reaches
+  mean abs q8 error 1.1822916666666667 with max error 2 and 576/576 rows within
+  tolerance
+- added `scripts/export_mlp_proj_slice.py`
+- added `scripts/validate_mlp_proj_slice.py`
+- added `make smollm2-block-mlp-proj-all`; the first MLP projection target
+  consumes generated `mlp_norm`, runs scheduled 64-row `gate_proj` and 64-row
+  `up_proj` ROM-backed qlinear slices, applies per-row accumulator bias
+  calibration with existing qlinear bias ports, passes validation/sim/lint and
+  memory checks, exactly matches the trace q8 checkpoints for covered rows, and
+  maps the two projection ROMs to 32 ECP5 `DP16KD` block RAMs
+- added `make smollm2-block-mlp-proj-full-all`; the full-shape MLP projection
+  target expands gate/up to 1536 rows each, keeps exact q8 agreement for both
+  full trace checkpoints, preserves four `$mem_v2` memories, and maps the two
+  full projection ROMs to 768 ECP5 `DP16KD` block RAMs
+- added `scripts/export_swiglu_slice.py`
+- added `scripts/validate_swiglu_slice.py`
+- added `make smollm2-block-swiglu-all`; the generated SwiGLU target consumes
+  full generated gate/up q8 vectors, uses a 256-entry signed gate-SiLU LUT plus
+  integer multiply, passes validation/simulation/lint, and reaches mean abs q8
+  error 0.49609375 with max error 1 and 1536/1536 rows within tolerance
+- added `scripts/export_down_proj_slice.py`
+- added `scripts/validate_down_proj_slice.py`
+- added `make smollm2-block-down-proj-all`; the generated `down_proj` target
+  consumes full generated SwiGLU, runs a ROM-backed 1536-input x 576-output
+  qlinear slice, applies output requantizer `mul=1845, shift=19` plus per-row
+  accumulator bias calibration, exactly matches the full q8 trace checkpoint,
+  preserves two `$mem_v2` memories, and maps the weight ROM to 384 ECP5
+  `DP16KD` block RAMs
+- added `scripts/export_mlp_residual_slice.py`
+- added `scripts/validate_mlp_residual_slice.py`
+- added `make smollm2-block-mlp-residual-all`; the generated final residual
+  target consumes the generated attention residual and generated `down_proj`
+  output, applies `hidden_multiplier=1755`, `o_proj_multiplier=15944`, and
+  `shift=14`, passes validation/sim/lint/generic synthesis, and reaches the
+  final `hidden_out` checkpoint with mean abs q8 error 0.5243055555555556, max
+  error 1, and 576/576 rows within the final abs <= 4 tolerance
+- added `scripts/export_block_aggregate.py`
+- added `scripts/validate_block_aggregate.py`
+- added `make smollm2-block-aggregate-all`; the generated aggregate records the
+  15 planned block nodes plus the 9 generated stage artifacts from QKV through
+  final residual, emits `smollm2_block_generated.sv` as a block-level
+  reference-vector `hidden_in -> hidden_out` contract wrapper, and passes
+  validation/sim/lint/generic synthesis with the same final hidden_out delta
+  metrics
 - calibrated row synthesis was still interrupted after several minutes in the
   current generic Yosys flow
+- current element-parallel SwiGLU generic synthesis was interrupted after
+  several minutes; a serialized LUT/multiply schedule is the next
+  synthesis-oriented backend improvement
 
-Next, wire `mlp_norm` from the generated attention residual.
+Next, choose between building a true scheduled monolithic full-block wrapper for
+the SmolLM2 trace or moving to M5's tiny autoregressive end-to-end model using
+the aggregate contract as the M4 handoff.
 
 ### M5: Tiny End-to-End Transformer
 
-Status: pending.
+Status: initial partition-aware autoregressive target complete.
 
 Run a very small full autoregressive model end-to-end in RTL simulation:
 
@@ -452,9 +513,102 @@ Run a very small full autoregressive model end-to-end in RTL simulation:
 
 The goal is token generation from hardware simulation, not model quality.
 
+Current result:
+
+- added `scripts/export_tiny_autoregressive.py`
+- added `scripts/validate_tiny_autoregressive.py`
+- added `make tiny-autoregressive-all`
+- generated a deterministic tiny decoder-style model with vocab size 16,
+  hidden size 8, two logical layer partitions, and four autoregressive token
+  steps
+- `chip0` owns embedding/layer0 weights and `chip1` owns layer1/lm_head weights
+- the generated IR exposes `e_block0_hidden_packet` as a signed int8 dim-8
+  hidden-state packet from `chip0` to `chip1`
+- seed token `3` generates `[12, 9, 6, 6]`
+- artifact validation, simulation, Verilator lint, and generic Yosys synthesis
+  pass
+- current generated wrapper is combinational/unrolled and synthesizes to
+  198381 generic cells, so the next M5 backend step is a serialized token-loop
+  schedule that reuses small MAC/argmax datapaths
+- added `make tiny-autoregressive-serial-all`; the serialized backend exposes a
+  clocked `start`/`busy`/`done` interface, generates the same `[12, 9, 6, 6]`
+  sequence in 1186 cycles, passes sim/lint/generic synthesis, and reduces
+  generic cells to 19441
+- added `make tiny-autoregressive-serial-rom-all`; the serialized backend now
+  has explicit local memory files for chip0 embedding/layer0 and chip1
+  layer1/lm_head weights, preserves 7 `$mem_v2` cells under Yosys
+  `memory -nomap`, generates the same token sequence in 1186 cycles, and
+  synthesizes to 6550 generic cells
+- the tiny artifact and IR schedule now make memory traffic explicit: 264 int8
+  reads per token, 1056 total int8 reads over four generated tokens, and 32
+  bytes of `chip0 -> chip1` hidden-state packet traffic
+- the local-ROM backend now has an ECP5 coarse memory check; because the toy
+  memories are very small it asserts 7 `$mem_v2` cells and 0 `DP16KD` cells
+  rather than forcing wasteful block-RAM mapping
+- added `scripts/export_tiny_memory_scale.py`
+- added `scripts/validate_tiny_memory_scale.py`
+- added `make tiny-autoregressive-memory-scale-all`; the scaled probe keeps the
+  same two-chip local memory ownership, raises the default dimensions to vocab
+  512 and hidden 128, stores 163840 int8 values, records 98432 int8 reads per
+  token, and maps the synchronous local ROMs to 74 ECP5 `DP16KD` block RAMs
+- the scaled probe artifact/IR now declares one bank per logical memory, one
+  read port per bank, two concurrent read ports per logical chip, four probe
+  reads per enabled cycle, and a minimum read-cycle floor of 24608 cycles per
+  token at those declared ports
+- the scaled probe now includes a serialized arbitration profile for one read
+  issue port per logical chip; `chip1` is the bottleneck at 81920 cycles per
+  token, `chip0` has 65408 idle cycles per token, and the four-step schedule
+  takes 327680 serialized arbitration cycles
+- the memory-tier metadata now marks local FPGA BRAM as the active tier and
+  reserves board-memory and inter-chip-link tiers for later bandwidth/latency
+  modeling
+- the generated RTL now exposes the serialized arbitration profile through
+  `arb_start`/`arb_busy`/`arb_done`, cycle counters, per-chip issue counters,
+  and per-chip idle counters; simulation validates 327680 cycles with exact
+  issue/idle counts
+- the generated RTL now exposes tier projections through `tier_select` and
+  projected cycle outputs: local BRAM 327680 cycles, board memory 2621440
+  cycles, and inter-chip hidden-packet transport 8192 cycles
+- added `scripts/export_capacity_planner.py`
+- added `scripts/validate_capacity_planner.py`
+- added `make capacity-planner-all`; the generated capacity plan models 8B
+  4-bit, 27B 4-bit, and 27B 8-bit under 16 GiB board-memory partitions, 1024
+  KiB FPGA BRAM partitions, and 12% metadata/scale overhead
+- current capacity estimates are 4.17 GiB for 8B 4-bit, 14.08 GiB for 27B
+  4-bit, and 28.16 GiB for 27B 8-bit; BRAM-only storage would require 4273,
+  14420, and 28840 partitions respectively
+- the planner now includes rough layer/block partition profiles: 8B class is
+  32 layers x hidden 4096, 27B class is 48 layers x hidden 5120, with int8
+  hidden packets
+- using an 8B-parameter compute-partition cap, the 27B cases map to four
+  compute partitions of about 12 layers each; 27B 4-bit stores about 3.52 GiB
+  per compute partition, 27B 8-bit stores about 7.04 GiB, and both generate
+  about 15360 hidden-packet bytes per token across three partition boundaries
+
+- the planner now estimates timing from 16 GB/s board memory per compute
+  partition and 1 GB/s inter-partition links; naive full-weight streaming costs
+  280 ms/token for 8B 4-bit, 236.25 ms/token for 27B 4-bit, and 472.5 ms/token
+  for 27B 8-bit, while 27B hidden-packet transfer is only about 16 us/token
+- the planner now includes reuse/bandwidth sensitivity. For 27B 4-bit, either
+  16x reuse or 16x board-memory bandwidth reduces the memory-only estimate to
+  14.76 ms/token, while combining both reaches 0.92 ms/token. For 27B 8-bit,
+  16x reuse plus 16x bandwidth reaches 1.84 ms/token.
+- the planner now includes an explicit BRAM tile residency model. With the
+  default 1024 KiB BRAM tile, one tile load costs 66 us at 16 GB/s. The 27B
+  4-bit case needs 3605 tile loads per compute partition and amortizes to
+  14.76 ms/token at 16x tile reuse; the 27B 8-bit case needs 7210 tile loads
+  and amortizes to 29.53 ms/token.
+- the planner now includes concrete tile reuse schedules. The default
+  `batch_4_sequence_4` schedule processes 16 token slots per tile sweep and
+  counts whole-tile load padding, giving 14.87 ms/token for 27B 4-bit and
+  29.74 ms/token for 27B 8-bit.
+
+Next, model activation buffering and compute issue order for the default BRAM
+tile schedule.
+
 ### M6: Scale Toward SmolLM2-135M
 
-Status: pending.
+Status: initial capacity model started.
 
 Increase dimensions and memory realism until simulation and synthesis limits are
 clear. Use this to decide what maps to FPGA fabric, BRAM, external RAM, or an

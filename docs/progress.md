@@ -27,7 +27,21 @@ passes validation, simulation, lint, memory-preservation, and ECP5 block-RAM
 mapping. The `o_proj` path now also has 128-row and full-576-row shape targets.
 The full-width `o_proj` path now applies per-row output requantization, and the
 attention residual add consumes it plus the original hidden input as a
-trace-validated q8 residual handoff.
+trace-validated q8 residual handoff. The post-attention `mlp_norm` stage now
+consumes that generated residual, runs the serialized RMSNorm engine, and emits
+a calibrated q8 MLP input handoff. The scheduled MLP projection pair now
+consumes that `mlp_norm` output and emits full 1536-row `gate_proj` and
+1536-row `up_proj` trace-validated q8 outputs. A generated SwiGLU activation
+now consumes those full gate/up vectors and emits a trace-validated 1536-row q8
+MLP activation handoff. The full `down_proj` now consumes that generated SwiGLU
+output and emits a trace-validated 576-row q8 MLP output handoff. The final
+MLP residual add now consumes the generated attention residual and generated
+`down_proj` output, producing a trace-validated `hidden_out` handoff for the
+full 576-row block output. A block-level aggregate artifact now ties the staged
+slice IRs together under one generated `hidden_in -> hidden_out` contract. M5
+now has a tiny partition-aware autoregressive model that generates a checked
+token sequence while preserving the multi-chip shape: local weights on two
+logical chips and a packetized hidden-state edge between them.
 
 Current runnable checks:
 
@@ -65,12 +79,22 @@ make smollm2-block-o-proj-full-all
 make smollm2-block-o-proj-calibration-all
 make smollm2-block-o-proj-full-perrow-all
 make smollm2-block-attention-residual-all
+make smollm2-block-mlp-norm-all
+make smollm2-block-mlp-proj-all
+make smollm2-block-mlp-proj-full-all
+make smollm2-block-swiglu-all
+make smollm2-block-down-proj-all
+make smollm2-block-mlp-residual-all
+make smollm2-block-aggregate-all
+make tiny-autoregressive-all
+make tiny-autoregressive-serial-all
+make tiny-autoregressive-serial-rom-all
 ```
 
 Verified most recently:
 
 ```bash
-bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all smollm2-block-attention-residual-all'
+make tiny-autoregressive-serial-rom-all
 ```
 
 Result:
@@ -197,6 +221,121 @@ Result:
   `shift=11`; it passes validation, simulation, Verilator lint, and generic
   Yosys synthesis with mean abs q8 error 0.5260416666666666, max abs error 2,
   and 576/576 rows within abs <= 2.
+- The post-attention `mlp_norm` target consumes the generated attention
+  residual, runs `rtl/rmsnorm_serial_engine.sv` with the real
+  `post_attention_layernorm.weight` vector, then applies a calibrated q8 output
+  requantizer `mul=29, shift=5`. It passes validation, simulation, Verilator
+  lint, and generic Yosys synthesis with mean abs q8 error 1.1822916666666667,
+  max abs error 2, and 576/576 rows within abs <= 2.
+- The first MLP projection target consumes the generated `mlp_norm` output and
+  runs scheduled ROM-backed `gate_proj` then `up_proj` qlinear slices, 64 rows
+  each. `gate_proj` uses output requantizer `mul=1009, shift=18`; `up_proj`
+  uses `mul=1863, shift=19`; both use generated per-row accumulator bias
+  calibration through the existing qlinear bias port. It passes validation,
+  simulation, Verilator lint, generic memory preservation, and ECP5 memory
+  mapping. The generated 128-output handoff exactly matches the trace q8
+  checkpoints for the covered rows, and the two weight ROMs map to 32 ECP5
+  `DP16KD` block RAMs.
+- The full-shape MLP projection target expands that scheduled gate/up pair to
+  1536 rows each. `gate_proj` uses output requantizer `mul=4089, shift=19`;
+  `up_proj` uses `mul=2777, shift=19`; both retain per-row accumulator bias
+  calibration through the existing qlinear bias port. It passes validation,
+  simulation, Verilator lint, generic memory preservation, and ECP5 memory
+  mapping. The generated 3072-output handoff exactly matches both full q8 trace
+  checkpoints, preserves four `$mem_v2` memories under Yosys `memory -nomap`,
+  and maps the two full projection ROMs to 768 ECP5 `DP16KD` block RAMs.
+- The generated SwiGLU target consumes full generated gate/up q8 vectors and
+  applies a 256-entry signed gate-SiLU lookup table followed by an integer
+  multiply with `up_proj`. It passes validation, simulation, and Verilator lint
+  with mean abs q8 error 0.49609375, max abs error 1, and 1536/1536 rows within
+  abs <= 2. Generic Yosys synthesis of the current element-parallel wrapper was
+  interrupted after several minutes; the next synthesis-oriented SwiGLU backend
+  should serialize the LUT/multiply schedule.
+- The generated `down_proj` target consumes the full generated SwiGLU q8 vector
+  and runs a ROM-backed 1536-input x 576-output qlinear slice. It uses output
+  requantizer `mul=1845, shift=19` plus per-row accumulator bias calibration
+  through the existing qlinear bias port. It passes validation, simulation,
+  Verilator lint, generic memory preservation, and ECP5 memory mapping. The
+  generated 576-output handoff exactly matches the full q8 trace checkpoint,
+  preserves two `$mem_v2` memories under Yosys `memory -nomap`, and maps the
+  weight ROM to 384 ECP5 `DP16KD` block RAMs.
+- The generated final MLP residual target consumes the generated attention
+  residual and generated `down_proj` output, applies a calibrated two-input
+  fixed-point residual requantizer with `hidden_multiplier=1755`,
+  `o_proj_multiplier=15944`, and `shift=14`, and emits the final
+  `hidden_out` handoff. It passes validation, simulation, Verilator lint, and
+  generic Yosys synthesis with mean abs q8 error 0.5243055555555556, max abs
+  error 1, and 576/576 rows within the final abs <= 4 tolerance.
+- The generated block aggregate target records the 15-node planned block and
+  the 9 generated stage IR/artifact sources from QKV through final MLP
+  residual. It emits `smollm2_block_generated.sv` as a block-level
+  reference-vector contract wrapper, validates the final hidden-state trace
+  deltas, and passes simulation, Verilator lint, and generic Yosys synthesis.
+- The first M5 tiny autoregressive target emits a two-layer deterministic
+  decoder-style model with vocab size 16, hidden size 8, and four generated
+  token steps. It keeps layer weights local to two logical chips and sends an
+  8-byte signed hidden-state packet from `chip0` to `chip1` each token step.
+  It passes artifact validation, Icarus simulation, Verilator lint, and generic
+  Yosys synthesis, generating token sequence `[12, 9, 6, 6]` from seed token
+  `3`.
+- The tiny autoregressive target now also emits a serialized backend with a
+  clocked `start`/`busy`/`done` interface. It reuses one MAC path across
+  embedding-fed layer0, packet-fed layer1, and lm_head/argmax scheduling. It
+  passes simulation, lint, and generic Yosys synthesis, producing the same
+  `[12, 9, 6, 6]` token sequence in 1186 cycles while reducing generic
+  synthesis size from 198381 cells to 19441 cells.
+- The tiny serialized backend now has an explicit local ROM variant. The
+  exporter emits `chip0_embedding.mem`, `chip0_block0_weight.mem`,
+  `chip1_block1_weight.mem`, and `chip1_lm_head_weight.mem`, with ownership
+  recorded in the artifact memory manifest. The ROM-backed serial target
+  produces the same `[12, 9, 6, 6]` sequence in 1186 cycles, passes simulation,
+  lint, memory preservation, ECP5 coarse memory checking, and generic
+  synthesis, preserves 7 `$mem_v2` cells under Yosys `memory -nomap`, validates
+  7 `$mem_v2` cells and 0 `DP16KD` cells at the ECP5 coarse memory boundary,
+  and reduces generic synthesis size to 6550 cells after memory
+  inference/optimization.
+- The tiny artifact and IR schedule now record serial-ROM bandwidth explicitly:
+  264 int8 reads per generated token, 1056 total int8 reads over four token
+  steps, and 32 bytes of `chip0 -> chip1` hidden-state packet traffic.
+- A scaled tiny local-memory probe was added. It keeps the same chip0/chip1
+  ownership split, raises the default probe dimensions to vocab 512 and hidden
+  128, stores 163840 int8 values across the four local memories, records 98432
+  int8 reads per generated token and 393728 total int8 reads over four steps,
+  passes validation/simulation/lint, and maps the synchronous ROMs to 74 ECP5
+  `DP16KD` block RAMs.
+- The scaled probe now records explicit banking metadata: one bank per logical
+  memory, one read port per bank, two concurrent read ports per logical chip,
+  four probe reads per enabled cycle, and a minimum read-cycle floor of 24608
+  cycles per token at the declared ports.
+- The scaled probe now records a serialized arbitration profile for one read
+  issue port per logical chip. Under that constraint `chip1` is the bottleneck
+  at 81920 cycles per token, `chip0` has 65408 idle cycles per token, and the
+  four-step scaled schedule takes 327680 arbitration cycles. Memory-tier
+  metadata marks local FPGA BRAM as the active tier and reserves board-memory
+  and inter-chip-link tiers for later latency/bandwidth models.
+- The scaled probe RTL now exposes the arbitration profile with
+  `arb_start`/`arb_busy`/`arb_done`, `arbitration_cycles`, per-chip issue
+  counters, and per-chip idle counters. The generated testbench validates the
+  full sequencer run: 327680 cycles, 66048 `chip0` issues, 327680 `chip1`
+  issues, 261632 `chip0` idle cycles, and zero `chip1` idle cycles.
+- The scaled probe RTL now exposes memory-tier projections through
+  `tier_select` and projected cycle outputs: local BRAM 327680 cycles, board
+  memory 2621440 cycles, and inter-chip hidden-packet transport 8192 cycles.
+- A larger-model capacity planner was added. `make capacity-planner-all`
+  generates JSON and Markdown reports for 8B 4-bit, 27B 4-bit, and 27B 8-bit
+  under 16 GiB board-memory partitions, 1024 KiB FPGA BRAM partitions, and 12%
+  metadata/scale overhead. The estimates are 4.17 GiB, 14.08 GiB, and 28.16
+  GiB respectively, with BRAM-only storage requiring 4273, 14420, and 28840
+  partitions.
+- The larger-model planner now includes explicit BRAM tile residency. With a
+  1024 KiB tile and 16 GB/s board-memory bandwidth, one tile load is 66 us.
+  The 27B 4-bit case needs 3605 tile loads per compute partition and amortizes
+  to 14.76 ms/token at 16x tile reuse; the 27B 8-bit case needs 7210 tile
+  loads and amortizes to 29.53 ms/token.
+- The planner now includes concrete BRAM tile reuse schedules. The default
+  `batch_4_sequence_4` schedule processes 16 token slots per tile sweep,
+  counts whole-tile load padding, and estimates 14.87 ms/token for 27B 4-bit
+  and 29.74 ms/token for 27B 8-bit.
 - Alternate generated parallel RMSNorm schedule passed IR validation,
   simulation, and lint in `/tmp`.
 - Generated linear and RMSNorm IR placement validation passed for default
@@ -381,6 +520,81 @@ Result:
 - `scripts/validate_attention_residual_slice.py`
   Validates the generated residual artifact/IR, recomputes the q8 residual add,
   and checks trace deltas against the tolerance contract.
+
+- `scripts/export_mlp_norm_slice.py`
+  Exports a generated post-attention RMSNorm wrapper and testbench from the
+  generated attention residual artifact and SmolLM2 block trace.
+
+- `scripts/validate_mlp_norm_slice.py`
+  Validates the generated `mlp_norm` artifact/IR, recomputes raw RMSNorm plus
+  q8 requantization, and checks trace deltas against the tolerance contract.
+
+- `scripts/export_mlp_proj_slice.py`
+  Exports a scheduled generated MLP projection wrapper and testbench where
+  `gate_proj` then `up_proj` consume the generated `mlp_norm` vector.
+
+- `scripts/validate_mlp_proj_slice.py`
+  Validates the generated MLP projection artifact/IR, recomputes accumulators,
+  calibrated biases, q8 outputs, and trace deltas for gate/up projection rows.
+
+- `scripts/export_swiglu_slice.py`
+  Exports a generated SwiGLU activation wrapper and testbench from the full MLP
+  projection artifact and SmolLM2 block trace.
+
+- `scripts/validate_swiglu_slice.py`
+  Validates the generated SwiGLU artifact/IR, recomputes LUT-based integer
+  activation outputs, and checks trace deltas against the tolerance contract.
+
+- `scripts/export_down_proj_slice.py`
+  Exports a generated ROM-backed `down_proj` wrapper and testbench from the
+  generated SwiGLU artifact and SmolLM2 block trace.
+
+- `scripts/validate_down_proj_slice.py`
+  Validates the generated `down_proj` artifact/IR, recomputes accumulators,
+  calibrated biases, q8 outputs, and trace deltas.
+
+- `scripts/export_mlp_residual_slice.py`
+  Exports a generated final residual add wrapper and testbench from the
+  generated attention residual, generated `down_proj`, and SmolLM2 block trace.
+
+- `scripts/validate_mlp_residual_slice.py`
+  Validates the generated MLP residual artifact/IR, recomputes the calibrated
+  q8 residual add, and checks final `hidden_out` deltas against the final
+  tolerance contract.
+
+- `scripts/export_block_aggregate.py`
+  Exports a block-level aggregate artifact/IR plus a generated
+  `hidden_in -> hidden_out` contract wrapper from the staged SmolLM2 block
+  artifacts.
+
+- `scripts/validate_block_aggregate.py`
+  Validates the aggregate artifact/IR, stage ordering, partition metadata,
+  source artifact availability, and final `hidden_out` tolerance.
+
+- `scripts/export_tiny_autoregressive.py`
+  Exports a tiny deterministic two-partition autoregressive model artifact/IR,
+  generated RTL wrapper, and checked testbench.
+
+- `scripts/validate_tiny_autoregressive.py`
+  Validates the tiny autoregressive artifact/IR, local weight ownership,
+  packetized hidden-state edge, generated token sequence, and partition-aware
+  schedule metadata.
+
+- `scripts/export_tiny_memory_scale.py`
+  Exports a scaled tiny local-memory probe with synchronous `$readmemh` ROM
+  arrays for the chip0/chip1 memory ownership model.
+
+- `scripts/validate_tiny_memory_scale.py`
+  Validates scaled memory probe capacity, bandwidth, ownership, generated
+  memory contents, and backend metadata.
+
+- `scripts/export_capacity_planner.py`
+  Exports larger-model capacity estimates for 8B/27B-class targets and emits
+  JSON plus Markdown reports.
+
+- `scripts/validate_capacity_planner.py`
+  Validates default larger-model capacity assumptions, storage estimates, and
+  partition counts.
 
 - `scripts/validate_yosys_memory.py`
   Validates Yosys stat JSON memory-cell counts. It supports direct top-module
@@ -678,9 +892,143 @@ memory-preserving Yosys check: PASS, top has 1 $mem_v2 cell
 ECP5 memory mapping check: PASS, top has 16 DP16KD cells per projection
 ```
 
+Generated final MLP residual:
+
+```text
+path: generated/smollm2_block_mlp_residual/mlp_residual_ir.json
+nodes: attn_residual -> down_proj -> mlp_residual
+slice: 576 inputs per residual leg x 576 outputs
+residual requantizer: hidden_multiplier=1755, o_proj_multiplier=15944, shift=14
+trace hidden_out mean abs q8 delta: 0.5243055555555556
+trace hidden_out max q8 delta: 1
+trace hidden_out within final abs <= 4: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+Generated block aggregate:
+
+```text
+path: generated/smollm2_block_aggregate/block_aggregate_ir.json
+nodes: 15 planned block nodes
+stages: qkv, attention, o_proj, attn_residual, mlp_norm, mlp_proj, swiglu, down_proj, mlp_residual
+wrapper: smollm2_block_generated.sv
+contract: hidden_in -> hidden_out reference-vector block contract
+trace hidden_out mean abs q8 delta: 0.5243055555555556
+trace hidden_out max q8 delta: 1
+trace hidden_out within final abs <= 4: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+Tiny partition-aware autoregressive model:
+
+```text
+path: generated/tiny_autoregressive/tiny_autoregressive_ir.json
+vocab size: 16
+hidden size: 8
+token steps: 4
+partitions: chip0 owns embedding/layer0, chip1 owns layer1/lm_head
+inter-chip edge: e_block0_hidden_packet, signed int8 dim 8
+seed token: 3
+generated tokens: [12, 9, 6, 6]
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+generic synthesis cells: 198381
+```
+
+Tiny autoregressive serialized backend:
+
+```text
+target: make tiny-autoregressive-serial-all
+wrapper: tiny_autoregressive_serial_generated.sv
+interface: clk/reset/start -> busy/done
+generated tokens: [12, 9, 6, 6]
+cycles: 1186
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+generic synthesis cells: 19441
+unrolled baseline cells: 198381
+```
+
+Tiny autoregressive serialized local-ROM backend:
+
+```text
+target: make tiny-autoregressive-serial-rom-all
+wrapper: tiny_autoregressive_serial_rom_generated.sv
+memory files: chip0_embedding.mem, chip0_block0_weight.mem, chip1_block1_weight.mem, chip1_lm_head_weight.mem
+memory ownership: chip0 owns embedding/layer0, chip1 owns layer1/lm_head
+generated tokens: [12, 9, 6, 6]
+cycles: 1186
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, 7 $mem_v2 cells
+ECP5 coarse memory check: PASS, 7 $mem_v2 cells, 0 DP16KD cells
+bandwidth: 264 int8 reads/token, 1056 total int8 reads, 32 hidden-packet bytes
+generic synthesis: PASS
+generic synthesis cells: 6550
+```
+
+Tiny autoregressive scaled local-memory probe:
+
+```text
+target: make tiny-autoregressive-memory-scale-all
+wrapper: tiny_autoregressive_memory_scale_generated.sv
+vocab size: 512
+hidden size: 128
+memory ownership: chip0 owns embedding/layer0, chip1 owns layer1/lm_head
+local memory capacity: 163840 int8 values
+bandwidth: 98432 int8 reads/token, 393728 total int8 reads, 512 hidden-packet bytes
+banking: 4 banks, 1 read port/bank, 2 read ports/chip, 4 reads/probe cycle
+read-cycle floor: 24608 cycles/token, 98432 cycles/four-step schedule
+serialized arbitration: 81920 cycles/token, 327680 cycles/four-step schedule
+arbitration bottleneck: chip1; chip0 idle 65408 cycles/token
+RTL-visible arbitration: PASS, 327680 cycles, exact issue/idle counters
+tier projections: local BRAM 327680, board memory 2621440, inter-chip packets 8192 cycles
+simulation: PASS
+lint: PASS
+ECP5 memory mapping check: PASS, 74 DP16KD cells
+```
+
+Larger-model capacity planner:
+
+```text
+target: make capacity-planner-all
+assumptions: 16 GiB board memory/partition, 1024 KiB BRAM/partition, 12% overhead
+8B 4-bit: 4.17 GiB, 1 board-memory partition, 4273 BRAM-only partitions
+27B 4-bit: 14.08 GiB, 1 board-memory partition, 14420 BRAM-only partitions
+27B 8-bit: 28.16 GiB, 2 board-memory partitions, 28840 BRAM-only partitions
+27B partition profile: 4 compute partitions, 12 layers/partition
+27B 4-bit per compute partition: 3.52 GiB
+27B 8-bit per compute partition: 7.04 GiB
+27B hidden packet traffic: 15360 bytes/token across 3 boundaries
+timing assumptions: 16 GB/s board memory/partition, 1 GB/s inter-partition link
+8B 4-bit naive weight stream: 280 ms/token
+27B 4-bit naive weight stream: 236.25 ms/token
+27B 8-bit naive weight stream: 472.5 ms/token
+27B hidden packet transfer: about 16 us/token
+27B 4-bit with 16x reuse or 16x bandwidth: 14.76 ms/token
+27B 4-bit with 16x reuse and 16x bandwidth: 0.92 ms/token
+27B 8-bit with 16x reuse and 16x bandwidth: 1.84 ms/token
+BRAM tile model: 1024 KiB tile, 66 us tile load at 16 GB/s
+27B 4-bit tile loads/compute partition: 3605, 16x tile reuse: 14.76 ms/token
+27B 8-bit tile loads/compute partition: 7210, 16x tile reuse: 29.53 ms/token
+default tile schedule: batch_4_sequence_4, 16 token slots/tile sweep
+27B 4-bit padded tile schedule: 14.87 ms/token
+27B 8-bit padded tile schedule: 29.74 ms/token
+conclusion: BRAM is a hot tile/cache tier; weights require board/external memory
+```
+
 ## Next Action
 
-Wire `mlp_norm` after the trace-validated attention residual.
+Model activation buffering and compute issue order for the default BRAM tile
+schedule. Preserve the large-model direction: weights stay local to their
+compute partition, hidden-state packets cross chip boundaries, and schedules
+should be streaming/tiled rather than single-chip-only wide datapaths.
 
 Target output:
 
@@ -693,6 +1041,30 @@ attn_residual checkpoint
     -> per-row o_proj target keeps max q8 error <= 2
     -> add attn_residual = hidden_in + o_proj with trace validation
     -> run post-attention RMSNorm (`mlp_norm`) from generated attn_residual
+    -> generate scheduled `gate_proj` and `up_proj` slices from `mlp_norm`
+    -> expand scheduled `gate_proj` and `up_proj` to 1536 rows each
+    -> add SwiGLU from full gate/up q8 vectors
+    -> run full hidden-size `down_proj` from SwiGLU
+    -> add final MLP residual = attn_residual + down_proj
+    -> consolidate the staged slices into one block-level artifact/wrapper
+    -> choose monolithic block scheduling or M5 tiny autoregressive model
+    -> generate tiny autoregressive token sequence with packetized hidden edge
+    -> serialize tiny autoregressive compute schedule
+    -> move tiny local weights into explicit ROM/memory artifacts
+    -> map tiny local ROMs through an FPGA-oriented memory check
+    -> make tiny serial-ROM bandwidth explicit in schedule metadata
+    -> scale memory dimensions or organization until BRAM/external-memory pressure appears
+    -> add scaled tiny memory probe with ECP5 DP16KD mapping
+    -> record bank/read-port metadata and read-cycle floors
+    -> add serialized arbitration and memory-tier schedule metadata
+    -> expose serialized arbitration counters in generated RTL
+    -> expose memory-tier projected cycle counters in generated RTL
+    -> add larger-model capacity planner for 8B/27B targets
+    -> refine planner with layer/block partition shape estimates
+    -> estimate per-token board-memory timing and hidden-packet timing
+    -> add reuse and board-bandwidth sensitivity table
+    -> add BRAM tile residency model to capacity planner
+    -> add concrete batch/sequence tile reuse schedules
 ```
 
 Do not generate the full transformer block in one jump. Use the reference trace
@@ -720,7 +1092,7 @@ For a future session:
 3. Run:
 
    ```bash
-   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all smollm2-block-attention-residual-all'
+   bash -ic 'make clean all generated-all smollm2-linear-all rmsnorm-all rmsnorm-serial-all smollm2-rmsnorm-all smollm2-composed-all smollm2-partition-all smollm2-block-plan-all smollm2-block-trace-all smollm2-block-slice-all smollm2-block-full-row-all smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all smollm2-block-calibrated-rows-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all smollm2-block-qkv-all smollm2-block-qkv-kvfull-all smollm2-block-attention-input-all smollm2-block-attention-full-all smollm2-block-attention-kvfull-all smollm2-block-attention-calibration-all smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-calibration-all smollm2-block-o-proj-full-perrow-all smollm2-block-attention-residual-all smollm2-block-mlp-norm-all smollm2-block-mlp-proj-all smollm2-block-mlp-proj-full-all smollm2-block-swiglu-all smollm2-block-down-proj-all smollm2-block-mlp-residual-all smollm2-block-aggregate-all tiny-autoregressive-all tiny-autoregressive-serial-all tiny-autoregressive-serial-rom-all tiny-autoregressive-memory-scale-all capacity-planner-all'
    ```
 
 4. Continue from the "Next Action" section above.

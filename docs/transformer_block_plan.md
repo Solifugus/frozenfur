@@ -394,8 +394,156 @@ lint: PASS
 generic synthesis: PASS
 ```
 
-The next implementation step is to wire `mlp_norm` from the generated attention
-residual.
+The post-attention RMSNorm now consumes the generated attention residual:
+
+```bash
+make smollm2-block-mlp-norm-all
+```
+
+Current result:
+
+```text
+output requantizer: mul=29, shift=5
+trace mean abs q8 delta: 1.1822916666666667
+trace max q8 delta: 2
+trace within abs <= 2: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+The first scheduled MLP projection target now consumes generated `mlp_norm` and
+runs 64-row gate/up slices:
+
+```bash
+make smollm2-block-mlp-proj-all
+```
+
+Current result:
+
+```text
+gate_proj output requantizer: mul=1009, shift=18
+up_proj output requantizer: mul=1863, shift=19
+calibration: per-row accumulator bias through qlinear bias port
+gate_proj trace mean abs q8 delta: 0.0
+gate_proj trace max q8 delta: 0
+up_proj trace mean abs q8 delta: 0.0
+up_proj trace max q8 delta: 0
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 4 $mem_v2 cells
+ECP5 memory mapping: PASS, design has a module with 32 DP16KD cells
+```
+
+The scheduled MLP projection target now also has a full intermediate-width
+shape:
+
+```bash
+make smollm2-block-mlp-proj-full-all
+```
+
+Current full-shape result:
+
+```text
+gate_proj rows: 1536
+up_proj rows: 1536
+gate_proj output requantizer: mul=4089, shift=19
+up_proj output requantizer: mul=2777, shift=19
+calibration: per-row accumulator bias through qlinear bias port
+gate_proj trace mean abs q8 delta: 0.0
+gate_proj trace max q8 delta: 0
+up_proj trace mean abs q8 delta: 0.0
+up_proj trace max q8 delta: 0
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 4 $mem_v2 cells
+ECP5 memory mapping: PASS, design has a module with 768 DP16KD cells
+```
+
+The generated SwiGLU target now consumes the full generated gate/up vectors:
+
+```bash
+make smollm2-block-swiglu-all
+```
+
+Current result:
+
+```text
+activation: 256-entry signed gate-SiLU LUT, then integer multiply by up_proj
+LUT shift: 8
+trace mean abs q8 delta: 0.49609375
+trace max q8 delta: 1
+trace within abs <= 2: 1536/1536
+simulation: PASS
+lint: PASS
+generic synthesis: interrupted after several minutes
+```
+
+The generated `down_proj` target now consumes the full generated SwiGLU output:
+
+```bash
+make smollm2-block-down-proj-all
+```
+
+Current result:
+
+```text
+input rows: 1536
+output rows: 576
+output requantizer: mul=1845, shift=19
+calibration: per-row accumulator bias through qlinear bias port
+trace mean abs q8 delta: 0.0
+trace max q8 delta: 0
+simulation: PASS
+lint: PASS
+memory-preserving Yosys check: PASS, design has a module with 2 $mem_v2 cells
+ECP5 memory mapping: PASS, design has a module with 384 DP16KD cells
+```
+
+The final MLP residual now consumes the generated attention residual and
+generated `down_proj` output:
+
+```bash
+make smollm2-block-mlp-residual-all
+```
+
+Current result:
+
+```text
+residual requantizer: hidden_multiplier=1755, o_proj_multiplier=15944, shift=14
+trace hidden_out mean abs q8 delta: 0.5243055555555556
+trace hidden_out max q8 delta: 1
+trace hidden_out within final abs <= 4: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+The block-level aggregate target now records the staged path as one generated
+`hidden_in -> hidden_out` contract:
+
+```bash
+make smollm2-block-aggregate-all
+```
+
+Current result:
+
+```text
+nodes: 15 planned block nodes
+stages: qkv, attention, o_proj, attn_residual, mlp_norm, mlp_proj, swiglu, down_proj, mlp_residual
+wrapper: smollm2_block_generated.sv
+trace hidden_out mean abs q8 delta: 0.5243055555555556
+trace hidden_out max q8 delta: 1
+trace hidden_out within final abs <= 4: 576/576
+simulation: PASS
+lint: PASS
+generic synthesis: PASS
+```
+
+The next implementation step is to choose between a true scheduled monolithic
+full-block wrapper for this SmolLM2 trace or the M5 tiny autoregressive model.
+For synthesis-oriented SwiGLU work, add a serialized LUT/multiply schedule
+before trying to map the full activation block.
 
 The current calibrated row now uses `readmemh_sync` storage, registered weight
 reads, and a serialized bridge stage. It works for simulation/lint, and the

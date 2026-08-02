@@ -36,6 +36,19 @@ SMOLLM2_BLOCK_O_PROJ_ECP5_MIN ?= 16
 SMOLLM2_BLOCK_O_PROJ_ENGINE_RTL ?= $(SYNC_ENGINE_RTL)
 SMOLLM2_BLOCK_O_PROJ_PER_ROW_ARG ?=
 SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN := generated/smollm2_block_attention_residual
+SMOLLM2_BLOCK_MLP_NORM_GEN := generated/smollm2_block_mlp_norm
+SMOLLM2_BLOCK_MLP_PROJ_GEN := generated/smollm2_block_mlp_proj
+SMOLLM2_BLOCK_MLP_PROJ_FULL_GEN := generated/smollm2_block_mlp_proj_full
+SMOLLM2_BLOCK_MLP_PROJ_ROWS ?= 64
+SMOLLM2_BLOCK_MLP_PROJ_BUILD ?= smollm2_block_mlp_proj
+SMOLLM2_BLOCK_MLP_PROJ_ECP5_MIN ?= 32
+SMOLLM2_BLOCK_SWIGLU_GEN := generated/smollm2_block_swiglu
+SMOLLM2_BLOCK_DOWN_PROJ_GEN := generated/smollm2_block_down_proj
+SMOLLM2_BLOCK_MLP_RESIDUAL_GEN := generated/smollm2_block_mlp_residual
+SMOLLM2_BLOCK_AGGREGATE_GEN := generated/smollm2_block_aggregate
+TINY_AUTOREGRESSIVE_GEN := generated/tiny_autoregressive
+TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN := generated/tiny_autoregressive_memory_scale
+CAPACITY_PLANNER_GEN := generated/capacity_planner
 SMOLLM2_BLOCK_CALIBRATED_ROW_GEN := generated/smollm2_block_calibrated_row
 SMOLLM2_BLOCK_CALIBRATED_ROWS4_GEN := generated/smollm2_block_calibrated_rows4
 SMOLLM2_BLOCK_CALIBRATED_ROWS ?= 64
@@ -57,6 +70,17 @@ PYTHON ?= $(shell if [ -x .venv-export/bin/python ]; then printf .venv-export/bi
 
 .PHONY: all sim lint synth rmsnorm-all sim-rmsnorm lint-rmsnorm synth-rmsnorm rmsnorm-serial-all sim-rmsnorm-serial lint-rmsnorm-serial synth-rmsnorm-serial export-sample validate-generated sim-generated lint-generated synth-generated generated-all export-smollm2-linear validate-smollm2-linear sim-smollm2-linear lint-smollm2-linear synth-smollm2-linear smollm2-linear-all export-smollm2-rmsnorm validate-smollm2-rmsnorm sim-smollm2-rmsnorm lint-smollm2-rmsnorm synth-smollm2-rmsnorm smollm2-rmsnorm-all export-smollm2-composed validate-smollm2-composed sim-smollm2-composed lint-smollm2-composed synth-smollm2-composed smollm2-composed-all export-smollm2-partition validate-smollm2-partition smollm2-partition-all export-smollm2-block-plan validate-smollm2-block-plan smollm2-block-plan-all export-smollm2-block-trace validate-smollm2-block-trace smollm2-block-trace-all export-smollm2-block-slice validate-smollm2-block-slice sim-smollm2-block-slice lint-smollm2-block-slice synth-smollm2-block-slice smollm2-block-slice-all export-smollm2-block-full-row validate-smollm2-block-full-row sim-smollm2-block-full-row lint-smollm2-block-full-row synth-smollm2-block-full-row smollm2-block-full-row-all export-smollm2-block-qkv validate-smollm2-block-qkv sim-smollm2-block-qkv lint-smollm2-block-qkv check-smollm2-block-qkv-memory check-smollm2-block-qkv-ecp5-memory smollm2-block-qkv-all export-smollm2-block-qkv-kvfull validate-smollm2-block-qkv-kvfull sim-smollm2-block-qkv-kvfull lint-smollm2-block-qkv-kvfull check-smollm2-block-qkv-kvfull-memory check-smollm2-block-qkv-kvfull-ecp5-memory smollm2-block-qkv-kvfull-all export-smollm2-block-attention-input validate-smollm2-block-attention-input sim-smollm2-block-attention-input lint-smollm2-block-attention-input check-smollm2-block-attention-input-memory check-smollm2-block-attention-input-ecp5-memory smollm2-block-attention-input-all export-smollm2-block-attention-full validate-smollm2-block-attention-full sim-smollm2-block-attention-full lint-smollm2-block-attention-full check-smollm2-block-attention-full-memory check-smollm2-block-attention-full-ecp5-memory smollm2-block-attention-full-all export-smollm2-block-attention-kvfull validate-smollm2-block-attention-kvfull sim-smollm2-block-attention-kvfull lint-smollm2-block-attention-kvfull check-smollm2-block-attention-kvfull-memory check-smollm2-block-attention-kvfull-ecp5-memory smollm2-block-attention-kvfull-all export-smollm2-block-attention-calibration validate-smollm2-block-attention-calibration smollm2-block-attention-calibration-all export-smollm2-block-o-proj validate-smollm2-block-o-proj sim-smollm2-block-o-proj lint-smollm2-block-o-proj check-smollm2-block-o-proj-memory check-smollm2-block-o-proj-ecp5-memory smollm2-block-o-proj-all smollm2-block-o-proj-rows128-all smollm2-block-o-proj-full-all smollm2-block-o-proj-full-perrow-all export-smollm2-block-o-proj-calibration validate-smollm2-block-o-proj-calibration smollm2-block-o-proj-calibration-all export-smollm2-block-calibrated-rows validate-smollm2-block-calibrated-rows sim-smollm2-block-calibrated-rows lint-smollm2-block-calibrated-rows check-smollm2-block-calibrated-rows-memory check-smollm2-block-calibrated-rows-ecp5-memory smollm2-block-calibrated-rows-all export-smollm2-block-calibrated-row validate-smollm2-block-calibrated-row sim-smollm2-block-calibrated-row lint-smollm2-block-calibrated-row check-smollm2-block-calibrated-row-memory check-smollm2-block-calibrated-row-ecp5-memory synth-smollm2-block-calibrated-row smollm2-block-calibrated-row-all export-smollm2-block-calibrated-rows4 validate-smollm2-block-calibrated-rows4 sim-smollm2-block-calibrated-rows4 lint-smollm2-block-calibrated-rows4 check-smollm2-block-calibrated-rows4-memory check-smollm2-block-calibrated-rows4-ecp5-memory smollm2-block-calibrated-rows4-all smollm2-block-calibrated-k-rows-all smollm2-block-calibrated-v-rows-all export-smollm2-block-calibration validate-smollm2-block-calibration smollm2-block-calibration-all smollm2-block-k-calibration-all smollm2-block-v-calibration-all clean
 .PHONY: export-smollm2-block-attention-residual validate-smollm2-block-attention-residual sim-smollm2-block-attention-residual lint-smollm2-block-attention-residual synth-smollm2-block-attention-residual smollm2-block-attention-residual-all
+.PHONY: export-smollm2-block-mlp-norm validate-smollm2-block-mlp-norm sim-smollm2-block-mlp-norm lint-smollm2-block-mlp-norm synth-smollm2-block-mlp-norm smollm2-block-mlp-norm-all
+.PHONY: export-smollm2-block-mlp-proj validate-smollm2-block-mlp-proj sim-smollm2-block-mlp-proj lint-smollm2-block-mlp-proj check-smollm2-block-mlp-proj-memory check-smollm2-block-mlp-proj-ecp5-memory smollm2-block-mlp-proj-all smollm2-block-mlp-proj-full-all
+.PHONY: export-smollm2-block-swiglu validate-smollm2-block-swiglu sim-smollm2-block-swiglu lint-smollm2-block-swiglu synth-smollm2-block-swiglu smollm2-block-swiglu-all
+.PHONY: export-smollm2-block-down-proj validate-smollm2-block-down-proj sim-smollm2-block-down-proj lint-smollm2-block-down-proj check-smollm2-block-down-proj-memory check-smollm2-block-down-proj-ecp5-memory smollm2-block-down-proj-all
+.PHONY: export-smollm2-block-mlp-residual validate-smollm2-block-mlp-residual sim-smollm2-block-mlp-residual lint-smollm2-block-mlp-residual synth-smollm2-block-mlp-residual smollm2-block-mlp-residual-all
+.PHONY: export-smollm2-block-aggregate validate-smollm2-block-aggregate sim-smollm2-block-aggregate lint-smollm2-block-aggregate synth-smollm2-block-aggregate smollm2-block-aggregate-all
+.PHONY: export-tiny-autoregressive validate-tiny-autoregressive sim-tiny-autoregressive lint-tiny-autoregressive synth-tiny-autoregressive tiny-autoregressive-all
+.PHONY: sim-tiny-autoregressive-serial lint-tiny-autoregressive-serial synth-tiny-autoregressive-serial tiny-autoregressive-serial-all
+.PHONY: sim-tiny-autoregressive-serial-rom lint-tiny-autoregressive-serial-rom synth-tiny-autoregressive-serial-rom check-tiny-autoregressive-serial-rom-memory check-tiny-autoregressive-serial-rom-ecp5-memory tiny-autoregressive-serial-rom-all
+.PHONY: export-tiny-autoregressive-memory-scale validate-tiny-autoregressive-memory-scale sim-tiny-autoregressive-memory-scale lint-tiny-autoregressive-memory-scale check-tiny-autoregressive-memory-scale-ecp5-memory tiny-autoregressive-memory-scale-all
+.PHONY: export-capacity-planner validate-capacity-planner capacity-planner-all
 
 all: sim lint synth
 
@@ -108,6 +132,31 @@ smollm2-block-o-proj-full-perrow-all: smollm2-block-o-proj-calibration-all
 smollm2-block-o-proj-calibration-all: export-smollm2-block-o-proj-calibration validate-smollm2-block-o-proj-calibration
 
 smollm2-block-attention-residual-all: export-smollm2-block-attention-residual validate-smollm2-block-attention-residual sim-smollm2-block-attention-residual lint-smollm2-block-attention-residual synth-smollm2-block-attention-residual
+
+smollm2-block-mlp-norm-all: export-smollm2-block-mlp-norm validate-smollm2-block-mlp-norm sim-smollm2-block-mlp-norm lint-smollm2-block-mlp-norm synth-smollm2-block-mlp-norm
+
+smollm2-block-mlp-proj-all: export-smollm2-block-mlp-proj validate-smollm2-block-mlp-proj sim-smollm2-block-mlp-proj lint-smollm2-block-mlp-proj check-smollm2-block-mlp-proj-memory check-smollm2-block-mlp-proj-ecp5-memory
+
+smollm2-block-mlp-proj-full-all:
+	$(MAKE) smollm2-block-mlp-proj-all SMOLLM2_BLOCK_MLP_PROJ_ROWS=1536 SMOLLM2_BLOCK_MLP_PROJ_GEN=$(SMOLLM2_BLOCK_MLP_PROJ_FULL_GEN) SMOLLM2_BLOCK_MLP_PROJ_BUILD=smollm2_block_mlp_proj_full SMOLLM2_BLOCK_MLP_PROJ_ECP5_MIN=768
+
+smollm2-block-swiglu-all: export-smollm2-block-swiglu validate-smollm2-block-swiglu sim-smollm2-block-swiglu lint-smollm2-block-swiglu
+
+smollm2-block-down-proj-all: export-smollm2-block-down-proj validate-smollm2-block-down-proj sim-smollm2-block-down-proj lint-smollm2-block-down-proj check-smollm2-block-down-proj-memory check-smollm2-block-down-proj-ecp5-memory
+
+smollm2-block-mlp-residual-all: export-smollm2-block-mlp-residual validate-smollm2-block-mlp-residual sim-smollm2-block-mlp-residual lint-smollm2-block-mlp-residual synth-smollm2-block-mlp-residual
+
+smollm2-block-aggregate-all: export-smollm2-block-aggregate validate-smollm2-block-aggregate sim-smollm2-block-aggregate lint-smollm2-block-aggregate synth-smollm2-block-aggregate
+
+tiny-autoregressive-all: export-tiny-autoregressive validate-tiny-autoregressive sim-tiny-autoregressive lint-tiny-autoregressive synth-tiny-autoregressive
+
+tiny-autoregressive-serial-all: export-tiny-autoregressive validate-tiny-autoregressive sim-tiny-autoregressive-serial lint-tiny-autoregressive-serial synth-tiny-autoregressive-serial
+
+tiny-autoregressive-serial-rom-all: export-tiny-autoregressive validate-tiny-autoregressive sim-tiny-autoregressive-serial-rom lint-tiny-autoregressive-serial-rom check-tiny-autoregressive-serial-rom-memory check-tiny-autoregressive-serial-rom-ecp5-memory synth-tiny-autoregressive-serial-rom
+
+tiny-autoregressive-memory-scale-all: export-tiny-autoregressive-memory-scale validate-tiny-autoregressive-memory-scale sim-tiny-autoregressive-memory-scale lint-tiny-autoregressive-memory-scale check-tiny-autoregressive-memory-scale-ecp5-memory
+
+capacity-planner-all: export-capacity-planner validate-capacity-planner
 
 smollm2-block-calibrated-row-all:
 	$(MAKE) smollm2-block-calibrated-rows-all SMOLLM2_BLOCK_CALIBRATED_PROJECTION=q_proj SMOLLM2_BLOCK_CALIBRATED_ROWS=1 SMOLLM2_BLOCK_CALIBRATED_ROWS_GEN=$(SMOLLM2_BLOCK_CALIBRATED_ROW_GEN) SMOLLM2_BLOCK_CALIBRATED_ROWS_BUILD=smollm2_block_calibrated_row SMOLLM2_BLOCK_CALIBRATED_ROWS_ECP5_MIN=1
@@ -634,6 +683,307 @@ lint-smollm2-block-attention-residual: export-smollm2-block-attention-residual
 synth-smollm2-block-attention-residual: $(BUILD) export-smollm2-block-attention-residual
 	yosys -q -p "read_verilog -sv $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN)/attention_residual_generated.sv; synth -noabc -top attention_residual_generated; stat" \
 		-l $(BUILD)/smollm2_block_attention_residual_yosys.log
+
+export-smollm2-block-mlp-norm: smollm2-block-attention-residual-all
+	$(PYTHON) scripts/export_mlp_norm_slice.py \
+		--model-dir models/SmolLM2-135M \
+		--residual-dir $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_MLP_NORM_GEN)
+
+validate-smollm2-block-mlp-norm: export-smollm2-block-mlp-norm
+	$(PYTHON) scripts/validate_mlp_norm_slice.py $(SMOLLM2_BLOCK_MLP_NORM_GEN)
+
+sim-smollm2-block-mlp-norm: $(BUILD) export-smollm2-block-mlp-norm
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_mlp_norm_sim \
+		$(SMOLLM2_BLOCK_MLP_NORM_GEN)/tb_mlp_norm_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_NORM_GEN)/mlp_norm_generated.sv \
+		$(RMSNORM_SERIAL_ENGINE_RTL)
+	vvp $(BUILD)/smollm2_block_mlp_norm_sim
+
+lint-smollm2-block-mlp-norm: export-smollm2-block-mlp-norm
+	verilator --lint-only --timing -Wall --top-module tb_mlp_norm_generated \
+		$(RMSNORM_SERIAL_ENGINE_RTL) \
+		$(SMOLLM2_BLOCK_MLP_NORM_GEN)/mlp_norm_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_NORM_GEN)/tb_mlp_norm_generated.sv
+
+synth-smollm2-block-mlp-norm: $(BUILD) export-smollm2-block-mlp-norm
+	yosys -q -p "read_verilog -sv $(RMSNORM_SERIAL_ENGINE_RTL) $(SMOLLM2_BLOCK_MLP_NORM_GEN)/mlp_norm_generated.sv; synth -noabc -top mlp_norm_generated; stat" \
+		-l $(BUILD)/smollm2_block_mlp_norm_yosys.log
+
+export-smollm2-block-mlp-proj: validate-smollm2-block-mlp-norm
+	$(PYTHON) scripts/export_mlp_proj_slice.py \
+		--model-dir models/SmolLM2-135M \
+		--mlp-norm-dir $(SMOLLM2_BLOCK_MLP_NORM_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_MLP_PROJ_GEN) \
+		--rows $(SMOLLM2_BLOCK_MLP_PROJ_ROWS)
+
+validate-smollm2-block-mlp-proj: export-smollm2-block-mlp-proj
+	$(PYTHON) scripts/validate_mlp_proj_slice.py $(SMOLLM2_BLOCK_MLP_PROJ_GEN)
+
+sim-smollm2-block-mlp-proj: $(BUILD) export-smollm2-block-mlp-proj
+	iverilog -g2012 -Wall -o $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_sim \
+		$(SMOLLM2_BLOCK_MLP_PROJ_GEN)/tb_mlp_proj_slice_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_PROJ_GEN)/mlp_proj_slice_generated.sv \
+		$(SYNC_ENGINE_RTL)
+	vvp $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_sim
+
+lint-smollm2-block-mlp-proj: export-smollm2-block-mlp-proj
+	verilator --lint-only --timing -Wall --top-module tb_mlp_proj_slice_generated \
+		$(SYNC_ENGINE_RTL) \
+		$(SMOLLM2_BLOCK_MLP_PROJ_GEN)/mlp_proj_slice_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_PROJ_GEN)/tb_mlp_proj_slice_generated.sv
+
+check-smollm2-block-mlp-proj-memory: $(BUILD) export-smollm2-block-mlp-proj
+	yosys -q -p "read_verilog -sv $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_MLP_PROJ_GEN)/mlp_proj_slice_generated.sv; hierarchy -top mlp_proj_slice_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_memory_nomap_stat.json stat -json" \
+		-l $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_memory_nomap.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_memory_nomap_stat.json \
+		--top mlp_proj_slice_generated \
+		--cell-type '$$mem_v2' \
+		--min-count 2 \
+		--hierarchical
+
+check-smollm2-block-mlp-proj-ecp5-memory: $(BUILD) export-smollm2-block-mlp-proj
+	yosys -q -p "read_verilog -sv $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_MLP_PROJ_GEN)/mlp_proj_slice_generated.sv; synth_ecp5 -top mlp_proj_slice_generated -run coarse:map_ffram; tee -q -o $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/$(SMOLLM2_BLOCK_MLP_PROJ_BUILD)_ecp5_memory_stat.json \
+		--top mlp_proj_slice_generated \
+		--cell-type DP16KD \
+		--min-count $(SMOLLM2_BLOCK_MLP_PROJ_ECP5_MIN) \
+		--hierarchical
+
+export-smollm2-block-swiglu: smollm2-block-mlp-proj-full-all
+	$(PYTHON) scripts/export_swiglu_slice.py \
+		--mlp-proj-dir $(SMOLLM2_BLOCK_MLP_PROJ_FULL_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_SWIGLU_GEN)
+
+validate-smollm2-block-swiglu: export-smollm2-block-swiglu
+	$(PYTHON) scripts/validate_swiglu_slice.py $(SMOLLM2_BLOCK_SWIGLU_GEN)
+
+sim-smollm2-block-swiglu: $(BUILD) export-smollm2-block-swiglu
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_swiglu_sim \
+		$(SMOLLM2_BLOCK_SWIGLU_GEN)/tb_swiglu_generated.sv \
+		$(SMOLLM2_BLOCK_SWIGLU_GEN)/swiglu_generated.sv
+	vvp $(BUILD)/smollm2_block_swiglu_sim
+
+lint-smollm2-block-swiglu: export-smollm2-block-swiglu
+	verilator --lint-only --timing -Wall --top-module tb_swiglu_generated \
+		$(SMOLLM2_BLOCK_SWIGLU_GEN)/swiglu_generated.sv \
+		$(SMOLLM2_BLOCK_SWIGLU_GEN)/tb_swiglu_generated.sv
+
+synth-smollm2-block-swiglu: $(BUILD) export-smollm2-block-swiglu
+	yosys -q -p "read_verilog -sv $(SMOLLM2_BLOCK_SWIGLU_GEN)/swiglu_generated.sv; synth -noabc -top swiglu_generated; stat" \
+		-l $(BUILD)/smollm2_block_swiglu_yosys.log
+
+export-smollm2-block-down-proj: validate-smollm2-block-swiglu
+	$(PYTHON) scripts/export_down_proj_slice.py \
+		--model-dir models/SmolLM2-135M \
+		--swiglu-dir $(SMOLLM2_BLOCK_SWIGLU_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_DOWN_PROJ_GEN)
+
+validate-smollm2-block-down-proj: export-smollm2-block-down-proj
+	$(PYTHON) scripts/validate_down_proj_slice.py $(SMOLLM2_BLOCK_DOWN_PROJ_GEN)
+
+sim-smollm2-block-down-proj: $(BUILD) export-smollm2-block-down-proj
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_down_proj_sim \
+		$(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/tb_down_proj_generated.sv \
+		$(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/down_proj_generated.sv \
+		$(SYNC_ENGINE_RTL)
+	vvp $(BUILD)/smollm2_block_down_proj_sim
+
+lint-smollm2-block-down-proj: export-smollm2-block-down-proj
+	verilator --lint-only --timing -Wall --top-module tb_down_proj_generated \
+		$(SYNC_ENGINE_RTL) \
+		$(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/down_proj_generated.sv \
+		$(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/tb_down_proj_generated.sv
+
+check-smollm2-block-down-proj-memory: $(BUILD) export-smollm2-block-down-proj
+	yosys -q -p "read_verilog -sv $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/down_proj_generated.sv; hierarchy -top down_proj_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/smollm2_block_down_proj_memory_nomap_stat.json stat -json" \
+		-l $(BUILD)/smollm2_block_down_proj_memory_nomap.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_down_proj_memory_nomap_stat.json \
+		--top down_proj_generated \
+		--cell-type '$$mem_v2' \
+		--min-count 1 \
+		--hierarchical
+
+check-smollm2-block-down-proj-ecp5-memory: $(BUILD) export-smollm2-block-down-proj
+	yosys -q -p "read_verilog -sv $(SYNC_ENGINE_RTL) $(SMOLLM2_BLOCK_DOWN_PROJ_GEN)/down_proj_generated.sv; synth_ecp5 -top down_proj_generated -run coarse:map_ffram; tee -q -o $(BUILD)/smollm2_block_down_proj_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/smollm2_block_down_proj_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/smollm2_block_down_proj_ecp5_memory_stat.json \
+		--top down_proj_generated \
+		--cell-type DP16KD \
+		--min-count 384 \
+		--hierarchical
+
+export-smollm2-block-mlp-residual: validate-smollm2-block-attention-residual validate-smollm2-block-down-proj
+	$(PYTHON) scripts/export_mlp_residual_slice.py \
+		--attn-residual-dir $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN) \
+		--down-proj-dir $(SMOLLM2_BLOCK_DOWN_PROJ_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)
+
+validate-smollm2-block-mlp-residual: export-smollm2-block-mlp-residual
+	$(PYTHON) scripts/validate_mlp_residual_slice.py $(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)
+
+sim-smollm2-block-mlp-residual: $(BUILD) export-smollm2-block-mlp-residual
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_mlp_residual_sim \
+		$(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)/tb_mlp_residual_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)/mlp_residual_generated.sv
+	vvp $(BUILD)/smollm2_block_mlp_residual_sim
+
+lint-smollm2-block-mlp-residual: export-smollm2-block-mlp-residual
+	verilator --lint-only --timing -Wall --top-module tb_mlp_residual_generated \
+		$(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)/mlp_residual_generated.sv \
+		$(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)/tb_mlp_residual_generated.sv
+
+synth-smollm2-block-mlp-residual: $(BUILD) export-smollm2-block-mlp-residual
+	yosys -q -p "read_verilog -sv $(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN)/mlp_residual_generated.sv; synth -noabc -top mlp_residual_generated; stat" \
+		-l $(BUILD)/smollm2_block_mlp_residual_yosys.log
+
+export-smollm2-block-aggregate: validate-smollm2-block-mlp-residual
+	$(PYTHON) scripts/export_block_aggregate.py \
+		--plan-dir $(SMOLLM2_BLOCK_PLAN_GEN) \
+		--trace-dir $(SMOLLM2_BLOCK_TRACE_GEN) \
+		--qkv-dir $(SMOLLM2_BLOCK_QKV_KVFULL_GEN) \
+		--attention-dir $(SMOLLM2_BLOCK_ATTENTION_KVFULL_GEN) \
+		--o-proj-dir $(SMOLLM2_BLOCK_O_PROJ_FULL_PERROW_GEN) \
+		--attn-residual-dir $(SMOLLM2_BLOCK_ATTENTION_RESIDUAL_GEN) \
+		--mlp-norm-dir $(SMOLLM2_BLOCK_MLP_NORM_GEN) \
+		--mlp-proj-dir $(SMOLLM2_BLOCK_MLP_PROJ_FULL_GEN) \
+		--swiglu-dir $(SMOLLM2_BLOCK_SWIGLU_GEN) \
+		--down-proj-dir $(SMOLLM2_BLOCK_DOWN_PROJ_GEN) \
+		--mlp-residual-dir $(SMOLLM2_BLOCK_MLP_RESIDUAL_GEN) \
+		--out-dir $(SMOLLM2_BLOCK_AGGREGATE_GEN)
+
+validate-smollm2-block-aggregate: export-smollm2-block-aggregate
+	$(PYTHON) scripts/validate_block_aggregate.py $(SMOLLM2_BLOCK_AGGREGATE_GEN)
+
+sim-smollm2-block-aggregate: $(BUILD) export-smollm2-block-aggregate
+	iverilog -g2012 -Wall -o $(BUILD)/smollm2_block_aggregate_sim \
+		$(SMOLLM2_BLOCK_AGGREGATE_GEN)/tb_smollm2_block_generated.sv \
+		$(SMOLLM2_BLOCK_AGGREGATE_GEN)/smollm2_block_generated.sv
+	vvp $(BUILD)/smollm2_block_aggregate_sim
+
+lint-smollm2-block-aggregate: export-smollm2-block-aggregate
+	verilator --lint-only --timing -Wall --top-module tb_smollm2_block_generated \
+		$(SMOLLM2_BLOCK_AGGREGATE_GEN)/smollm2_block_generated.sv \
+		$(SMOLLM2_BLOCK_AGGREGATE_GEN)/tb_smollm2_block_generated.sv
+
+synth-smollm2-block-aggregate: $(BUILD) export-smollm2-block-aggregate
+	yosys -q -p "read_verilog -sv $(SMOLLM2_BLOCK_AGGREGATE_GEN)/smollm2_block_generated.sv; synth -noabc -top smollm2_block_generated; stat" \
+		-l $(BUILD)/smollm2_block_aggregate_yosys.log
+
+export-tiny-autoregressive:
+	$(PYTHON) scripts/export_tiny_autoregressive.py \
+		--out-dir $(TINY_AUTOREGRESSIVE_GEN)
+
+validate-tiny-autoregressive: export-tiny-autoregressive
+	$(PYTHON) scripts/validate_tiny_autoregressive.py $(TINY_AUTOREGRESSIVE_GEN)
+
+sim-tiny-autoregressive: $(BUILD) export-tiny-autoregressive
+	iverilog -g2012 -Wall -o $(BUILD)/tiny_autoregressive_sim \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_generated.sv
+	vvp $(BUILD)/tiny_autoregressive_sim
+
+lint-tiny-autoregressive: export-tiny-autoregressive
+	verilator --lint-only --timing -Wall --top-module tb_tiny_autoregressive_generated \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_generated.sv
+
+synth-tiny-autoregressive: $(BUILD) export-tiny-autoregressive
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_generated.sv; synth -noabc -top tiny_autoregressive_generated; stat" \
+		-l $(BUILD)/tiny_autoregressive_yosys.log
+
+sim-tiny-autoregressive-serial: $(BUILD) export-tiny-autoregressive
+	iverilog -g2012 -Wall -o $(BUILD)/tiny_autoregressive_serial_sim \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_serial_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_generated.sv
+	vvp $(BUILD)/tiny_autoregressive_serial_sim
+
+lint-tiny-autoregressive-serial: export-tiny-autoregressive
+	verilator --lint-only --timing -Wall --top-module tb_tiny_autoregressive_serial_generated \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_serial_generated.sv
+
+synth-tiny-autoregressive-serial: $(BUILD) export-tiny-autoregressive
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_generated.sv; synth -noabc -top tiny_autoregressive_serial_generated; stat" \
+		-l $(BUILD)/tiny_autoregressive_serial_yosys.log
+
+sim-tiny-autoregressive-serial-rom: $(BUILD) export-tiny-autoregressive
+	iverilog -g2012 -Wall -o $(abspath $(BUILD))/tiny_autoregressive_serial_rom_sim \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_serial_rom_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_rom_generated.sv
+	cd $(TINY_AUTOREGRESSIVE_GEN) && $(abspath $(BUILD))/tiny_autoregressive_serial_rom_sim
+
+lint-tiny-autoregressive-serial-rom: export-tiny-autoregressive
+	verilator --lint-only --timing -Wall --top-module tb_tiny_autoregressive_serial_rom_generated \
+		$(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_rom_generated.sv \
+		$(TINY_AUTOREGRESSIVE_GEN)/tb_tiny_autoregressive_serial_rom_generated.sv
+
+check-tiny-autoregressive-serial-rom-memory: $(BUILD) export-tiny-autoregressive
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_rom_generated.sv; hierarchy -top tiny_autoregressive_serial_rom_generated; proc; opt; memory -nomap; opt; tee -q -o $(BUILD)/tiny_autoregressive_serial_rom_memory_nomap_stat.json stat -json" \
+		-l $(BUILD)/tiny_autoregressive_serial_rom_memory_nomap.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/tiny_autoregressive_serial_rom_memory_nomap_stat.json \
+		--top tiny_autoregressive_serial_rom_generated \
+		--cell-type '$$mem_v2' \
+		--min-count 4 \
+		--hierarchical
+
+check-tiny-autoregressive-serial-rom-ecp5-memory: $(BUILD) export-tiny-autoregressive
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_rom_generated.sv; synth_ecp5 -top tiny_autoregressive_serial_rom_generated -run coarse:map_ffram; tee -q -o $(BUILD)/tiny_autoregressive_serial_rom_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/tiny_autoregressive_serial_rom_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/tiny_autoregressive_serial_rom_ecp5_memory_stat.json \
+		--top tiny_autoregressive_serial_rom_generated \
+		--cell-type '$$mem_v2' \
+		--min-count 7 \
+		--max-count 7
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/tiny_autoregressive_serial_rom_ecp5_memory_stat.json \
+		--top tiny_autoregressive_serial_rom_generated \
+		--cell-type DP16KD \
+		--min-count 0 \
+		--max-count 0
+
+synth-tiny-autoregressive-serial-rom: $(BUILD) export-tiny-autoregressive
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_GEN)/tiny_autoregressive_serial_rom_generated.sv; synth -noabc -top tiny_autoregressive_serial_rom_generated; stat" \
+		-l $(BUILD)/tiny_autoregressive_serial_rom_yosys.log
+
+export-tiny-autoregressive-memory-scale:
+	$(PYTHON) scripts/export_tiny_memory_scale.py \
+		--out-dir $(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)
+
+validate-tiny-autoregressive-memory-scale: export-tiny-autoregressive-memory-scale
+	$(PYTHON) scripts/validate_tiny_memory_scale.py $(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)
+
+sim-tiny-autoregressive-memory-scale: $(BUILD) export-tiny-autoregressive-memory-scale
+	iverilog -g2012 -Wall -o $(abspath $(BUILD))/tiny_autoregressive_memory_scale_sim \
+		$(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)/tb_tiny_autoregressive_memory_scale_generated.sv \
+		$(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)/tiny_autoregressive_memory_scale_generated.sv
+	cd $(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN) && $(abspath $(BUILD))/tiny_autoregressive_memory_scale_sim
+
+lint-tiny-autoregressive-memory-scale: export-tiny-autoregressive-memory-scale
+	verilator --lint-only --timing -Wall --top-module tb_tiny_autoregressive_memory_scale_generated \
+		$(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)/tiny_autoregressive_memory_scale_generated.sv \
+		$(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)/tb_tiny_autoregressive_memory_scale_generated.sv
+
+check-tiny-autoregressive-memory-scale-ecp5-memory: $(BUILD) export-tiny-autoregressive-memory-scale
+	yosys -q -p "read_verilog -sv $(TINY_AUTOREGRESSIVE_MEMORY_SCALE_GEN)/tiny_autoregressive_memory_scale_generated.sv; synth_ecp5 -top tiny_autoregressive_memory_scale_generated -run coarse:map_ffram; tee -q -o $(BUILD)/tiny_autoregressive_memory_scale_ecp5_memory_stat.json stat -json" \
+		-l $(BUILD)/tiny_autoregressive_memory_scale_ecp5_memory.log
+	$(PYTHON) scripts/validate_yosys_memory.py $(BUILD)/tiny_autoregressive_memory_scale_ecp5_memory_stat.json \
+		--top tiny_autoregressive_memory_scale_generated \
+		--cell-type DP16KD \
+		--min-count 74 \
+		--max-count 74
+
+export-capacity-planner:
+	$(PYTHON) scripts/export_capacity_planner.py \
+		--out-dir $(CAPACITY_PLANNER_GEN)
+
+validate-capacity-planner: export-capacity-planner
+	$(PYTHON) scripts/validate_capacity_planner.py $(CAPACITY_PLANNER_GEN)
 
 export-smollm2-block-calibrated-rows: export-smollm2-block-trace
 	$(PYTHON) scripts/export_block_slice.py \

@@ -98,7 +98,9 @@ module qlinear_sync_engine #(
             out_idx <= '0;
             weight_wait <= '0;
             acc <= '0;
+            /* verilator lint_off WIDTHCONCAT */
             output_vec <= '0;
+            /* verilator lint_on WIDTHCONCAT */
         end else begin
             done <= 1'b0;
 
